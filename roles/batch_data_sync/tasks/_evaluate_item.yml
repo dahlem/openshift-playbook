@@ -1,0 +1,43 @@
+---
+# Private: list one source on this machine and compare with the recorded state.
+# Appends to _sync_evaluated: {item, local, recorded, needed}.
+
+- name: "Check the source of {{ _item.name }}"
+  ansible.builtin.stat:
+    path: "{{ _item.src }}"
+    follow: true
+  register: _sync_src
+
+- name: "Assert the source of {{ _item.name }} exists and the destination is safe"
+  ansible.builtin.assert:
+    that:
+      - _sync_src.stat.exists
+      - _item.dest is string and _item.dest | length > 0
+      - not (_item.dest is match('/')) and '..' not in (_item.dest.split('/'))
+    fail_msg: >-
+      Item {{ _item.name }}: source {{ _item.src }} must exist, and dest must be a path
+      inside the claim (no leading slash, no '..'); got '{{ _item.dest | default('') }}'.
+
+- name: "List {{ _item.name }} on this machine"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-I', role_path ~ '/../batch_data_sync/files/listing.py', _item.src]
+         + (['--sha256'] if (batch_sync_verify_content | bool) else [])
+         + (['--follow'] if (_item.dereference | default(false) | bool) else [])
+         + ((_item.excludes | default([])) | map('regex_replace', '^', '--exclude=') | list) }}
+  register: _sync_local
+  changed_when: false
+
+- name: "Record the evaluation of {{ _item.name }}"
+  ansible.builtin.set_fact:
+    _sync_evaluated: >-
+      {{ _sync_evaluated | default([]) + [{
+           'item': _item,
+           'is_dir': _sync_src.stat.isdir,
+           'local': (_sync_local.stdout | from_json),
+           'recorded': (_sync_state[_item.name] | default('{}') | from_json),
+           'needed': ((_sync_state[_item.name] | default('{}') | from_json).digest | default(''))
+                     != (_sync_local.stdout | from_json).digest
+                     or ((_sync_state[_item.name] | default('{}') | from_json).dest | default(''))
+                     != (_item.pvc ~ ':' ~ _item.dest)
+         }] }}

@@ -1,0 +1,11 @@
+---
+# Step: Submit the jobs of a batch workload
+#
+# Usage:
+#   ansible-playbook playbooks/step-batch-jobs.yml -e @<workload>.yml
+
+- name: Submit the jobs of a batch workload
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_jobs

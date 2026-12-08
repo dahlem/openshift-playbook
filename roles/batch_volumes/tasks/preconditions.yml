@@ -1,0 +1,96 @@
+---
+# Pre: logged in; the namespace exists; every requested claim is well formed.
+# Sets _deploy_needed and _volumes_missing (the claims to create).
+
+- name: Assert the volume list is well formed
+  ansible.builtin.assert:
+    that:
+      - batch_volumes | length > 0
+      - batch_volumes | selectattr('name', 'undefined') | list | length == 0
+      - batch_volumes | selectattr('size', 'undefined') | list | length == 0
+      - (batch_volumes | map(attribute='name') | list | unique | length) == (batch_volumes | length)
+    fail_msg: >-
+      batch_volumes must be a non-empty list of {name, size, access_mode?, storage_class?}
+      with unique names.
+
+- name: Check the namespace
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ batch_namespace }}"
+  register: _pre_namespace
+
+- name: Assert the namespace exists
+  ansible.builtin.assert:
+    that: _pre_namespace.resources | length > 0
+    fail_msg: "Namespace {{ batch_namespace }} not found. Run batch_experiment_namespace first."
+
+- name: Read the storage classes
+  kubernetes.core.k8s_info:
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: _pre_storage_classes
+
+- name: Index the storage classes
+  ansible.builtin.set_fact:
+    _volumes_class_names: "{{ _pre_storage_classes.resources | map(attribute='metadata.name') | list }}"
+    _volumes_default_class: >-
+      {%- set ns = namespace(name='') -%}
+      {%- for c in _pre_storage_classes.resources -%}
+      {%- if ((c.metadata.annotations | default({}))['storageclass.kubernetes.io/is-default-class'] | default('')) == 'true' -%}
+      {%- set ns.name = c.metadata.name -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.name }}
+
+- name: Assert every requested storage class exists
+  ansible.builtin.assert:
+    that: (item.storage_class | default(_volumes_default_class)) in _volumes_class_names
+    fail_msg: >-
+      Volume {{ item.name }}: storage class
+      '{{ item.storage_class | default(_volumes_default_class) }}' not found
+      (available: {{ _volumes_class_names | join(', ') }}).
+  loop: "{{ batch_volumes }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read the existing claims
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    namespace: "{{ batch_namespace }}"
+  register: _pre_claims
+
+- name: Evaluate each volume
+  ansible.builtin.set_fact:
+    _volumes_existing: "{{ _pre_claims.resources | map(attribute='metadata.name') | list }}"
+    _volumes_missing: >-
+      {{ batch_volumes
+         | rejectattr('name', 'in', _pre_claims.resources | map(attribute='metadata.name') | list)
+         | list }}
+
+- name: Assert an existing claim is not smaller than requested
+  ansible.builtin.assert:
+    that: >-
+      (_pre_claims.resources | selectattr('metadata.name', 'equalto', item.name) | first).spec.resources.requests.storage
+      | k8s_bytes >= item.size | k8s_bytes
+    fail_msg: >-
+      Claim {{ item.name }} exists with less than the requested {{ item.size }}.
+      This role does not resize; expand the claim or choose another name.
+  loop: "{{ batch_volumes | selectattr('name', 'in', _volumes_existing) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: "{{ _volumes_missing | length > 0 }}"
+
+- name: "batch_volumes: already complete, skipping deploy."
+  ansible.builtin.debug:
+    msg: "batch_volumes: all {{ batch_volumes | length }} claims exist in {{ batch_namespace }}."
+  when: not (_deploy_needed | bool)
+
+- name: "batch_volumes preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: "Claims to create: {{ _volumes_missing | map(attribute='name') | join(', ') }}"
+  when: _deploy_needed | bool

@@ -1,0 +1,46 @@
+---
+# Submit a list of Kubernetes Jobs for a batch workload. One Job per entry; the scheduler
+# and the namespace quota decide how many run at once.
+#
+# batch_jobs: one entry per job
+#   name      unique, a DNS label (lower case letters, digits, '-')
+#   command   list of strings (argv), run from batch_job_workdir
+#   env       optional mapping, added to batch_job_env
+#   gpus      optional, default batch_job_gpus
+#   cpu, memory  optional, default batch_job_cpu / batch_job_memory
+batch_namespace: batch-experiments
+batch_jobs: []
+
+# A label on every job of this submission (for selecting, watching and fetching).
+batch_job_group: batch
+
+# Image: set by batch_image (batch_image_resolved) or given here.
+batch_job_image: "{{ batch_image_resolved | default('') }}"
+batch_job_service_account: "{{ batch_service_account | default('default') }}"
+batch_job_workdir: /workspace
+batch_job_env:
+  HOME: /tmp
+batch_job_gpus: 1
+batch_job_cpu: "8"
+batch_job_memory: 48Gi
+# Claims mounted in every job: [{pvc, mount_path, read_only?}]
+batch_job_volumes: []
+# A shared-memory volume of this size at /dev/shm ("" = none). PyTorch workers need one.
+batch_job_shm_size: 8Gi
+batch_job_node_selector: {}
+batch_job_tolerations: []
+# A job is not retried: a rerun that overwrites partial output is a decision, not a default.
+batch_job_backoff_limit: 0
+batch_job_active_deadline_seconds: 172800
+# Completed jobs are kept (their logs are the record) unless a TTL is set here.
+batch_job_ttl_seconds_after_finished: ""
+
+# What to do when a job of the same name already exists:
+#   same spec, running or succeeded -> left alone (always)
+#   same spec, failed               -> stop, unless batch_jobs_replace_failed
+#   different spec                  -> stop (rename the job; outputs are never overwritten)
+batch_jobs_replace_failed: false
+
+# true: wait until every submitted job has finished, and fail if any failed.
+batch_jobs_wait: false
+batch_jobs_wait_timeout: 172800

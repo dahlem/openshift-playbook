@@ -1,0 +1,11 @@
+---
+# Step: Volumes of a batch workload
+#
+# Usage:
+#   ansible-playbook playbooks/step-batch-volumes.yml -e @<workload>.yml
+
+- name: Volumes of a batch workload
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_volumes

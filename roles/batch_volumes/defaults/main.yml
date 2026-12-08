@@ -1,0 +1,10 @@
+---
+# Volumes of a batch workload. One entry per PersistentVolumeClaim.
+#   name           claim name
+#   size           requested capacity, e.g. 500Gi
+#   access_mode    ReadWriteOnce | ReadWriteMany | ReadOnlyMany (EBS classes support ReadWriteOnce only)
+#   storage_class  optional; the cluster default when omitted
+batch_namespace: batch-experiments
+batch_volumes: []
+# Seconds to wait for a claim of an Immediate-binding class to become Bound.
+batch_volumes_bind_timeout: 300

@@ -1,0 +1,10 @@
+---
+- name: "batch_data_sync: check preconditions"
+  ansible.builtin.include_tasks: preconditions.yml
+
+- name: "batch_data_sync: deploy"
+  ansible.builtin.include_tasks: deploy.yml
+  when: _deploy_needed | default(true)
+
+- name: "batch_data_sync: check postconditions"
+  ansible.builtin.include_tasks: postconditions.yml

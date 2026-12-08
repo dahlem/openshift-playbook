@@ -1,0 +1,93 @@
+---
+# Private: compare one result set with its local copy, and copy it if they differ and
+# there is room. Appends to _fetch_results: {name, remote, local_after, copied}.
+
+- name: "List {{ _item.name }} inside the pod"
+  kubernetes.core.k8s_exec:
+    namespace: "{{ batch_namespace }}"
+    pod: "{{ batch_transfer_pod_name }}"
+    command: >-
+      python3 /tmp/listing.py /mnt/{{ _item.pvc }}/{{ _item.src }}
+      {{ '--sha256' if (batch_fetch_verify_content | bool) else '' }}
+      {% for x in (_item.excludes | default([])) %}--exclude={{ x | quote }} {% endfor %}
+  register: _fetch_remote
+
+- name: "Assert {{ _item.name }} exists on the claim"
+  ansible.builtin.assert:
+    that:
+      - (_fetch_remote.stdout | from_json).exists
+      - (_fetch_remote.stdout | from_json).files > 0
+    fail_msg: "Nothing at {{ _item.pvc }}:{{ _item.src }}. Did the jobs write there?"
+
+- name: "Create the local directory of {{ _item.name }}"
+  ansible.builtin.file:
+    path: "{{ _item.dest }}"
+    state: directory
+    mode: "0755"
+
+- name: "List the local copy of {{ _item.name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-I', role_path ~ '/../batch_data_sync/files/listing.py', _item.dest]
+         + (['--sha256'] if (batch_fetch_verify_content | bool) else [])
+         + ((_item.excludes | default([])) | map('regex_replace', '^', '--exclude=') | list) }}
+  register: _fetch_local
+  changed_when: false
+
+- name: "Read the free space under {{ _item.dest }}"
+  ansible.builtin.command:
+    argv: ["python3", "-I", "-c", "import shutil,sys; print(shutil.disk_usage(sys.argv[1]).free)", "{{ _item.dest }}"]
+  register: _fetch_free
+  changed_when: false
+
+- name: "Assert there is room for {{ _item.name }}"
+  ansible.builtin.assert:
+    that: >-
+      (_fetch_free.stdout | int) - (_fetch_remote.stdout | from_json).bytes
+      >= (batch_fetch_free_margin_bytes | int)
+    fail_msg: >-
+      {{ _item.name }} needs {{ (_fetch_remote.stdout | from_json).bytes | human_readable }} and
+      {{ _item.dest }} has {{ _fetch_free.stdout | int | human_readable }} free; the copy would leave
+      less than the margin of {{ batch_fetch_free_margin_bytes | int | human_readable }}. Nothing was copied.
+  when: (_fetch_remote.stdout | from_json).digest != (_fetch_local.stdout | from_json).digest
+
+# A compressed tar stream from the pod (result files are mostly text and shrink several
+# times, and one long uncompressed stream through the API server times out). A stream
+# returns no structured result (documented exception); the listing after the copy is the
+# authoritative check, and a broken stream is retried. Local files are never removed.
+- name: "Copy {{ _item.name }}"
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      oc exec -n {{ batch_namespace | quote }} {{ batch_transfer_pod_name | quote }} --
+      tar -C {{ ('/mnt/' ~ _item.pvc ~ '/' ~ (_item.src | regex_replace('/+$', ''))) | quote }}
+      {% for x in (_item.excludes | default([])) %}--exclude={{ x | quote }} {% endfor %}
+      -czf - .
+      | tar -xzf - -C {{ _item.dest | quote }}
+    executable: /bin/bash
+  register: _fetch_copy
+  async: "{{ batch_transfer_copy_timeout }}"
+  poll: 15
+  retries: "{{ batch_fetch_retries }}"
+  delay: 20
+  until: _fetch_copy.rc == 0
+  changed_when: true
+  when: (_fetch_remote.stdout | from_json).digest != (_fetch_local.stdout | from_json).digest
+
+- name: "List the local copy of {{ _item.name }} again"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-I', role_path ~ '/../batch_data_sync/files/listing.py', _item.dest]
+         + (['--sha256'] if (batch_fetch_verify_content | bool) else [])
+         + ((_item.excludes | default([])) | map('regex_replace', '^', '--exclude=') | list) }}
+  register: _fetch_local_after
+  changed_when: false
+
+- name: "Record the result of {{ _item.name }}"
+  ansible.builtin.set_fact:
+    _fetch_results: >-
+      {{ _fetch_results + [{
+           'name': _item.name, 'dest': _item.dest,
+           'remote': (_fetch_remote.stdout | from_json),
+           'local_after': (_fetch_local_after.stdout | from_json),
+           'copied': (_fetch_remote.stdout | from_json).digest != (_fetch_local.stdout | from_json).digest }] }}

@@ -176,6 +176,19 @@ Budget about $2.60/h (CPU) or $3.20/h (GPU), and 75 to 110 minutes from an empty
 account. Prerequisites, the exact sequence, the expected output and the 3.6
 switch are in [docs/serveguard.md](docs/serveguard.md).
 
+### Batch workloads (your own code as GPU jobs)
+
+Build an image in the cluster from a local directory, copy inputs into volumes, submit jobs,
+and bring results back, with pre- and postcondition checks at every step. The experiment's
+own repository holds the workload file:
+
+```bash
+ansible-playbook playbooks/batch-workload.yml -e @/path/to/experiment/workload.yml
+ansible-playbook playbooks/batch-workload-fetch.yml -e @/path/to/experiment/workload.yml
+```
+
+See [docs/batch-workload.md](docs/batch-workload.md) and `scenarios/batch-workload/example.yml`.
+
 ### Individual Steps
 
 Run any layer independently:

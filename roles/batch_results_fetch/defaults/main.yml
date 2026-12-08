@@ -1,0 +1,30 @@
+---
+# Copy results from claims back to this machine, through the transfer pod of
+# batch_data_sync. Local files are never deleted or overwritten by a different file.
+#
+# batch_fetch_items: one entry per result set
+#   name   unique label
+#   pvc    claim to read
+#   src    directory inside the claim, relative to its root
+#   dest   absolute local directory to copy into (created if absent)
+#   excludes  optional list of fnmatch patterns
+batch_namespace: batch-experiments
+batch_fetch_items: []
+# Jobs with this group label must have finished before results are read ("" = no check).
+batch_fetch_wait_for_group: "{{ batch_job_group | default('') }}"
+# Refuse to copy unless the local volume keeps this much free after the copy.
+batch_fetch_free_margin_bytes: 21474836480
+batch_fetch_verify_content: false
+# A broken stream is tried again this many times. Keep each item small enough to finish in
+# one stream (one run directory, not a whole tree).
+batch_fetch_retries: 3
+
+# Transfer pod (same variables and defaults as batch_data_sync, which owns the pod).
+batch_transfer_pod_name: batch-transfer
+batch_transfer_image: "{{ versions.batch.transfer_image }}"
+batch_transfer_cpu: 500m
+batch_transfer_memory: 1Gi
+batch_transfer_node_selector: {}
+batch_transfer_tolerations: []
+batch_transfer_start_timeout: 600
+batch_transfer_copy_timeout: 14400

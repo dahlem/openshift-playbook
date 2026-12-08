@@ -1,0 +1,31 @@
+---
+# The submission of several jobs: each must carry its own digest, not the last one's.
+- name: Reset
+  ansible.builtin.set_fact:
+    _jobs_evaluated: []
+
+- name: Evaluate both
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/batch_jobs/tasks/_evaluate_job.yml"
+  vars:
+    _pre_jobs: {resources: []}
+  loop:
+    - {name: one, command: [a]}
+    - {name: two, command: [b]}
+  loop_control:
+    loop_var: _job
+
+- name: Render both as the deploy does
+  ansible.builtin.set_fact:
+    _two_rendered: "{{ (_two_rendered | default([])) + [lookup('ansible.builtin.template', playbook_dir ~ '/../../roles/batch_jobs/templates/job.yaml.j2') | from_yaml] }}"
+  vars:
+    _job: "{{ item.job }}"
+    _job_submit_digest: "{{ item.digest }}"
+  loop: "{{ _jobs_evaluated }}"
+
+- name: Assert each rendered job carries its own digest
+  ansible.builtin.assert:
+    that:
+      - _jobs_evaluated[0].digest != _jobs_evaluated[1].digest
+      - _two_rendered[0].metadata.annotations['batch.openshift-playbook.io/spec-digest'] == _jobs_evaluated[0].digest
+      - _two_rendered[1].metadata.annotations['batch.openshift-playbook.io/spec-digest'] == _jobs_evaluated[1].digest
+      - _two_rendered[0].metadata.name == 'one'

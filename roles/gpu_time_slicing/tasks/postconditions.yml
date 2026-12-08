@@ -1,0 +1,26 @@
+---
+# Post: every GPU node advertises its physical count times the replica count.
+
+- name: Wait for the nodes to advertise the shared GPUs
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+    label_selectors:
+      - nvidia.com/gpu.present=true
+  register: _post_nodes
+  until: _ts_now == _ts_wanted
+  retries: "{{ (gpu_time_slicing_timeout | int / 15) | int }}"
+  delay: 15
+  vars:
+    _ts_now: >-
+      {%- set out = {} -%}
+      {%- for n in _post_nodes.resources | default([]) -%}
+      {%- set _ = out.update({n.metadata.name: ((n.status.allocatable | default({}))['nvidia.com/gpu'] | default(0)) | int}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: "gpu_time_slicing postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      GPU nodes advertise {{ _ts_wanted }} ({{ gpu_time_slicing_replicas }} per card).
+      Pods sharing a card are not isolated in memory.

@@ -1,0 +1,82 @@
+---
+# Pre (read-only): logged in; namespace and claims exist; every source exists; the claims
+# are large enough for what is to be copied. Sets _deploy_needed and _sync_evaluated.
+
+- name: Load version constraints
+  ansible.builtin.include_vars:
+    file: "{{ versions_file }}"
+    name: versions
+  when: versions is not defined
+
+- name: Assert the item list is well formed
+  ansible.builtin.assert:
+    that:
+      - batch_sync_items | length > 0
+      - batch_sync_items | selectattr('name', 'undefined') | list | length == 0
+      - batch_sync_items | selectattr('src', 'undefined') | list | length == 0
+      - batch_sync_items | selectattr('pvc', 'undefined') | list | length == 0
+      - batch_sync_items | selectattr('dest', 'undefined') | list | length == 0
+      - (batch_sync_items | map(attribute='name') | list | unique | length) == (batch_sync_items | length)
+    fail_msg: "batch_sync_items must be a non-empty list of {name, src, pvc, dest, excludes?} with unique names."
+
+- name: Read the claims
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    namespace: "{{ batch_namespace }}"
+  register: _pre_claims
+
+- name: Assert every claim exists
+  ansible.builtin.assert:
+    that: item in (_pre_claims.resources | map(attribute='metadata.name') | list)
+    fail_msg: "Claim {{ item }} not found in {{ batch_namespace }}. Run batch_volumes first."
+  loop: "{{ batch_sync_items | map(attribute='pvc') | list | unique }}"
+
+- name: Read the recorded transfer state
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: "{{ batch_sync_state_configmap }}"
+    namespace: "{{ batch_namespace }}"
+  register: _pre_state
+
+- name: Reset the evaluation
+  ansible.builtin.set_fact:
+    _sync_evaluated: []
+    _sync_state: "{{ (_pre_state.resources | first | default({})).data | default({}) }}"
+
+- name: Evaluate each item
+  ansible.builtin.include_tasks: _evaluate_item.yml
+  loop: "{{ batch_sync_items }}"
+  loop_control:
+    loop_var: _item
+    label: "{{ _item.name }}"
+
+- name: Assert each claim can hold what will be copied into it
+  ansible.builtin.assert:
+    that: >-
+      (_sync_evaluated | selectattr('item.pvc', 'equalto', item) | map(attribute='local.bytes') | sum)
+      < ((_pre_claims.resources | selectattr('metadata.name', 'equalto', item) | first).spec.resources.requests.storage
+         | k8s_bytes)
+    fail_msg: >-
+      Claim {{ item }} requests less capacity than the
+      {{ (_sync_evaluated | selectattr('item.pvc', 'equalto', item) | map(attribute='local.bytes') | sum) | human_readable }}
+      to be copied into it.
+  loop: "{{ batch_sync_items | map(attribute='pvc') | list | unique }}"
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: "{{ _sync_evaluated | selectattr('needed') | list | length > 0 }}"
+    _transfer_claims: "{{ _sync_evaluated | selectattr('needed') | map(attribute='item.pvc') | list | unique }}"
+
+- name: "batch_data_sync: already complete, skipping deploy."
+  ansible.builtin.debug:
+    msg: "batch_data_sync: all {{ batch_sync_items | length }} items are recorded as copied and unchanged."
+  when: not (_deploy_needed | bool)
+
+- name: "batch_data_sync preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      To copy: {% for e in _sync_evaluated | selectattr('needed') %}{{ e.item.name }}
+      ({{ e.local.files }} files, {{ e.local.bytes | human_readable }}){{ ', ' if not loop.last }}{% endfor %}
+  when: _deploy_needed | bool

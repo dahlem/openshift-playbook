@@ -1,0 +1,34 @@
+---
+# Copy local directories (or single files) into PersistentVolumeClaims, through a
+# short-lived transfer pod. Nothing leaves the cluster's own storage.
+#
+# batch_sync_items: one entry per source
+#   name      unique label, used as the state key
+#   src       absolute path on this machine (a directory or one file)
+#   pvc       claim to copy into
+#   dest      path inside the claim, relative to its root (no leading slash, no '..')
+#   excludes  optional list of fnmatch patterns (tested on every path component)
+#   dereference  optional, default false: copy what symbolic links point to, not the links
+#             (needed for a Hugging Face cache, whose files link into a shared store)
+batch_namespace: batch-experiments
+batch_sync_items: []
+
+# true: compare file contents (sha256) as well as names and sizes. Slow on large trees.
+batch_sync_verify_content: false
+
+# Where the record of completed transfers is kept (read-only in preconditions).
+batch_sync_state_configmap: batch-transfer-state
+
+# Transfer pod. The image must provide python3 and tar; it is pinned in versions.yml.
+batch_transfer_pod_name: batch-transfer
+batch_transfer_image: "{{ versions.batch.transfer_image }}"
+batch_transfer_cpu: 500m
+batch_transfer_memory: 1Gi
+# A ReadWriteOnce claim can be mounted by pods of one node only. When jobs hold the
+# claim on a GPU node, pin the transfer pod to that node too, for example
+#   batch_transfer_node_selector: {"nvidia.com/gpu.present": "true"}
+batch_transfer_node_selector: {}
+batch_transfer_tolerations: []
+batch_transfer_start_timeout: 600
+# Seconds allowed for one item's copy.
+batch_transfer_copy_timeout: 14400

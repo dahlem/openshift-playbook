@@ -1,0 +1,47 @@
+---
+# Example workload file for playbooks/batch-workload.yml. Copy it next to the experiment
+# it describes and fill it in; nothing here is specific to one project.
+
+# ---- namespace and quota (role batch_experiment_namespace) ---------------------------
+batch_namespace: my-experiment
+batch_gpu_quota: 4
+batch_cpu_quota: 44
+batch_memory_quota: 320Gi
+
+# ---- volumes (role batch_volumes) ----------------------------------------------------
+# EBS classes are ReadWriteOnce: every pod that mounts a claim must run on one node.
+batch_volumes:
+  - {name: my-inputs, size: 100Gi}
+  - {name: my-results, size: 200Gi}
+
+# ---- image (role batch_image) --------------------------------------------------------
+batch_image_name: my-workload
+batch_image_tag: "v1"
+batch_image_context_dir: /absolute/path/to/the/code
+batch_image_containerfile: Containerfile
+
+# ---- inputs (role batch_data_sync) ---------------------------------------------------
+batch_sync_items:
+  - {name: data, src: /absolute/path/to/data, pvc: my-inputs, dest: data}
+  - {name: models, src: /absolute/path/to/models, pvc: my-inputs, dest: models, excludes: ["*.lock"]}
+# With ReadWriteOnce claims, run the transfer pod where the jobs run.
+batch_transfer_node_selector: {"nvidia.com/gpu.present": "true"}
+
+# ---- jobs (role batch_jobs) ----------------------------------------------------------
+batch_job_group: my-experiment-run1
+batch_job_volumes:
+  - {pvc: my-inputs, mount_path: /inputs, read_only: true}
+  - {pvc: my-results, mount_path: /results}
+batch_job_env:
+  HOME: /tmp
+  HF_HUB_OFFLINE: "1"
+batch_jobs:
+  - name: run1-a
+    command: ["python", "train.py", "--config", "/inputs/data/a.yaml", "--out", "/results/run1-a"]
+  - name: run1-b
+    command: ["python", "train.py", "--config", "/inputs/data/b.yaml", "--out", "/results/run1-b"]
+    gpus: 2
+
+# ---- results (role batch_results_fetch) ----------------------------------------------
+batch_fetch_items:
+  - {name: run1, pvc: my-results, src: ".", dest: /absolute/path/for/results/run1}

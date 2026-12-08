@@ -1,0 +1,42 @@
+---
+# Post: the recorded state names every item with the digest of its source as it is now,
+# and no transfer pod is left behind.
+
+- name: Re-read the recorded transfer state
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: "{{ batch_sync_state_configmap }}"
+    namespace: "{{ batch_namespace }}"
+  register: _post_state
+
+- name: Assert every item is recorded with its current digest
+  ansible.builtin.assert:
+    that:
+      - _post_state.resources | length > 0
+      - item.item.name in _post_state.resources[0].data
+      - (_post_state.resources[0].data[item.item.name] | from_json).digest == item.local.digest
+      - (_post_state.resources[0].data[item.item.name] | from_json).dest == (item.item.pvc ~ ':' ~ item.item.dest)
+    fail_msg: "Item {{ item.item.name }} is not recorded as copied to {{ item.item.pvc }}:{{ item.item.dest }}."
+  loop: "{{ _sync_evaluated }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Check that no transfer pod is left
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    name: "{{ batch_transfer_pod_name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _post_pod
+
+- name: Assert no transfer pod is left
+  ansible.builtin.assert:
+    that: _post_pod.resources | length == 0
+    fail_msg: "Pod {{ batch_transfer_pod_name }} is still present in {{ batch_namespace }}."
+
+- name: "batch_data_sync postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      {{ _sync_evaluated | length }} item(s) present on the cluster
+      ({{ _sync_evaluated | map(attribute='local.bytes') | sum | human_readable }} in total).

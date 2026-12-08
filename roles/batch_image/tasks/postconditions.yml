@@ -1,0 +1,33 @@
+---
+# Post: the tag exists and is recorded as built from the context as it is now.
+# Sets batch_image_resolved, the reference that jobs use.
+
+- name: Re-read the image stream
+  kubernetes.core.k8s_info:
+    api_version: image.openshift.io/v1
+    kind: ImageStream
+    name: "{{ batch_image_name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _post_stream
+  when: batch_image_build | bool
+
+- name: Assert the tag is built from the current context
+  ansible.builtin.assert:
+    that:
+      - _post_stream.resources | length > 0
+      - batch_image_tag in (_post_stream.resources[0].status.tags | default([]) | map(attribute='tag') | list)
+      - (_post_stream.resources[0].metadata.annotations | default({}))[_image_annotation] | default('') == _image_context.digest
+    fail_msg: >-
+      {{ batch_image_name }}:{{ batch_image_tag }} is missing from {{ batch_namespace }} or was not
+      built from the context as it is now. Read the build log: oc logs -n {{ batch_namespace }} bc/{{ batch_image_name }}
+  when: batch_image_build | bool
+
+- name: Resolve the image reference for jobs
+  ansible.builtin.set_fact:
+    batch_image_resolved: >-
+      {{ ('image-registry.openshift-image-registry.svc:5000/' ~ batch_namespace ~ '/' ~ batch_image_name ~ ':' ~ batch_image_tag)
+         if (batch_image_build | bool) else batch_image_ref }}
+
+- name: "batch_image postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: "Image for jobs: {{ batch_image_resolved }}"

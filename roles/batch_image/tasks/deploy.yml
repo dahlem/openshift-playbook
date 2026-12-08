@@ -1,0 +1,110 @@
+---
+- name: Ensure the image stream
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: image.openshift.io/v1
+      kind: ImageStream
+      metadata:
+        name: "{{ batch_image_name }}"
+        namespace: "{{ batch_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: openshift-playbook
+          app.kubernetes.io/part-of: batch-workload
+
+- name: Ensure the build configuration
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: build.openshift.io/v1
+      kind: BuildConfig
+      metadata:
+        name: "{{ batch_image_name }}"
+        namespace: "{{ batch_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: openshift-playbook
+          app.kubernetes.io/part-of: batch-workload
+      spec:
+        runPolicy: Serial
+        source:
+          type: Binary
+          binary: {}
+        strategy:
+          type: Docker
+          dockerStrategy:
+            dockerfilePath: "{{ batch_image_containerfile }}"
+            buildArgs: "{{ batch_image_build_args | dict2items(key_name='name', value_name='value') }}"
+        output:
+          to:
+            kind: ImageStreamTag
+            name: "{{ batch_image_name }}:{{ batch_image_tag }}"
+        resources:
+          requests:
+            cpu: "{{ batch_image_build_cpu }}"
+            memory: "{{ batch_image_build_memory }}"
+          limits:
+            cpu: "{{ batch_image_build_cpu }}"
+            memory: "{{ batch_image_build_memory }}"
+
+- name: Stage, archive and build
+  block:
+    - name: Create a staging directory for the context
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .batch-image
+      register: _image_stage
+
+    - name: Stage the build context without the excluded paths
+      ansible.builtin.command:
+        argv: >-
+          {{ ['rsync', '-a']
+             + (batch_image_context_excludes | map('regex_replace', '^', '--exclude=') | list)
+             + [(batch_image_context_dir | regex_replace('/+$', '')) ~ '/', _image_stage.path ~ '/context/'] }}
+      changed_when: true
+
+    - name: Place the external Containerfile in the staged context
+      ansible.builtin.copy:
+        src: "{{ batch_image_containerfile_src }}"
+        dest: "{{ _image_stage.path }}/context/{{ batch_image_containerfile }}"
+        mode: "0644"
+      when: batch_image_containerfile_src | length > 0
+
+    - name: Archive the staged context
+      ansible.builtin.command:
+        argv: ["tar", "--no-xattrs", "-czf", "{{ _image_stage.path }}/context.tar.gz", "-C", "{{ _image_stage.path }}/context", "."]
+      environment:
+        COPYFILE_DISABLE: "1"
+      changed_when: true
+
+    # oc start-build returns no structured result (documented exception); the
+    # postconditions read the image stream for the authoritative answer.
+    - name: Run the build and wait for it
+      ansible.builtin.command:
+        argv:
+          - oc
+          - start-build
+          - "{{ batch_image_name }}"
+          - "--from-archive={{ _image_stage.path }}/context.tar.gz"
+          - "--wait"
+          - "-n"
+          - "{{ batch_namespace }}"
+      async: "{{ batch_image_build_timeout }}"
+      poll: 15
+      changed_when: true
+  always:
+    - name: Remove the staging directory
+      ansible.builtin.file:
+        path: "{{ _image_stage.path }}"
+        state: absent
+      when: _image_stage.path is defined
+
+- name: Record the context the tag was built from
+  kubernetes.core.k8s:
+    state: patched
+    api_version: image.openshift.io/v1
+    kind: ImageStream
+    name: "{{ batch_image_name }}"
+    namespace: "{{ batch_namespace }}"
+    definition:
+      metadata:
+        annotations: "{{ {} | combine({ _image_annotation: _image_context.digest }) }}"

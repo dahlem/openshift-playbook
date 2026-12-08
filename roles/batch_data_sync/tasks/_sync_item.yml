@@ -1,0 +1,93 @@
+---
+# Private: copy one item into the pod, verify it there, and record it.
+# oc rsync and oc cp do not return structured errors (documented exception);
+# the authoritative check is the listing made inside the pod afterwards.
+
+- name: "Create the destination of {{ _e.item.name }}"
+  kubernetes.core.k8s_exec:
+    namespace: "{{ batch_namespace }}"
+    pod: "{{ batch_transfer_pod_name }}"
+    command: "mkdir -p /mnt/{{ _e.item.pvc }}/{{ _e.item.dest }}"
+
+- name: "Copy the directory {{ _e.item.name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['oc', 'rsync', '--strategy=tar', '--no-perms', '-n', batch_namespace]
+         + ((_e.item.excludes | default([])) | map('regex_replace', '^', '--exclude=') | list)
+         + [(_e.item.src | regex_replace('/+$', '')) ~ '/',
+            batch_transfer_pod_name ~ ':/mnt/' ~ _e.item.pvc ~ '/' ~ _e.item.dest ~ '/'] }}
+  environment:
+    COPYFILE_DISABLE: "1"
+  async: "{{ batch_transfer_copy_timeout }}"
+  poll: 15
+  when: (_e.is_dir | bool) and not (_e.item.dereference | default(false) | bool)
+
+# A tar stream with -h, so that links are copied as the files they point to.
+- name: "Copy the directory {{ _e.item.name }}, following links"
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      tar --no-xattrs -chf -
+      {% for x in (_e.item.excludes | default([])) %}--exclude={{ x | quote }} {% endfor %}
+      -C {{ _e.item.src | quote }} .
+      | oc exec -i -n {{ batch_namespace | quote }} {{ batch_transfer_pod_name | quote }} --
+      tar -xf - --no-same-owner --no-same-permissions -C {{ ('/mnt/' ~ _e.item.pvc ~ '/' ~ _e.item.dest) | quote }}
+    executable: /bin/bash
+  environment:
+    COPYFILE_DISABLE: "1"
+  async: "{{ batch_transfer_copy_timeout }}"
+  poll: 15
+  changed_when: true
+  when: (_e.is_dir | bool) and (_e.item.dereference | default(false) | bool)
+
+- name: "Copy the file {{ _e.item.name }}"
+  kubernetes.core.k8s_cp:
+    namespace: "{{ batch_namespace }}"
+    pod: "{{ batch_transfer_pod_name }}"
+    remote_path: "/mnt/{{ _e.item.pvc }}/{{ _e.item.dest }}/{{ _e.item.src | basename }}"
+    local_path: "{{ _e.item.src }}"
+    state: to_pod
+  when: not (_e.is_dir | bool)
+
+- name: "List {{ _e.item.name }} inside the pod"
+  kubernetes.core.k8s_exec:
+    namespace: "{{ batch_namespace }}"
+    pod: "{{ batch_transfer_pod_name }}"
+    command: >-
+      python3 /tmp/listing.py
+      /mnt/{{ _e.item.pvc }}/{{ _e.item.dest }}{{ '' if (_e.is_dir | bool) else '/' ~ (_e.item.src | basename) }}
+      {{ '--sha256' if (batch_sync_verify_content | bool) else '' }}
+      {% for x in (_e.item.excludes | default([])) %}--exclude={{ x | quote }} {% endfor %}
+  register: _sync_remote
+
+- name: "Assert the copy of {{ _e.item.name }} is complete"
+  ansible.builtin.assert:
+    that:
+      - (_sync_remote.stdout | from_json).digest == _e.local.digest
+      - (_sync_remote.stdout | from_json).files == _e.local.files
+    fail_msg: >-
+      Item {{ _e.item.name }}: the copy in claim {{ _e.item.pvc }} at {{ _e.item.dest }} differs from the
+      source ({{ (_sync_remote.stdout | from_json).files }} files against {{ _e.local.files }}).
+      Files already at the destination that are not in the source also cause this.
+
+- name: "Build the record of {{ _e.item.name }}"
+  ansible.builtin.set_fact:
+    _sync_record: >-
+      {{ {} | combine({ _e.item.name: ({'digest': _e.local.digest, 'files': _e.local.files,
+                                         'bytes': _e.local.bytes,
+                                         'dest': _e.item.pvc ~ ':' ~ _e.item.dest,
+                                         'content_verified': (batch_sync_verify_content | bool)} | to_json) }) }}
+
+- name: "Record {{ _e.item.name }} as copied"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "{{ batch_sync_state_configmap }}"
+        namespace: "{{ batch_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: openshift-playbook
+          app.kubernetes.io/part-of: batch-workload
+      data: "{{ _sync_record }}"

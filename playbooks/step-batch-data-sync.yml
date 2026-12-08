@@ -1,0 +1,11 @@
+---
+# Step: Copy local code, data and models into the claims
+#
+# Usage:
+#   ansible-playbook playbooks/step-batch-data-sync.yml -e @<workload>.yml
+
+- name: Copy local code, data and models into the claims
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_data_sync

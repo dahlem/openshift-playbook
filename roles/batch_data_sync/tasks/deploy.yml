@@ -1,0 +1,26 @@
+---
+- name: Copy the items through a transfer pod
+  block:
+    - name: Start the transfer pod
+      ansible.builtin.include_tasks: _transfer_pod_start.yml
+
+    - name: Copy each item that needs it
+      ansible.builtin.include_tasks: _sync_item.yml
+      loop: "{{ _sync_evaluated | selectattr('needed') | list }}"
+      loop_control:
+        loop_var: _e
+        label: "{{ _e.item.name }}"
+
+    - name: Report free space on the claims
+      kubernetes.core.k8s_exec:
+        namespace: "{{ batch_namespace }}"
+        pod: "{{ batch_transfer_pod_name }}"
+        command: "df -h {% for c in _transfer_claims %}/mnt/{{ c }} {% endfor %}"
+      register: _sync_df
+
+    - name: Free space after the copy
+      ansible.builtin.debug:
+        msg: "{{ _sync_df.stdout_lines }}"
+  always:
+    - name: Stop the transfer pod
+      ansible.builtin.include_tasks: _transfer_pod_stop.yml

@@ -1,0 +1,153 @@
+---
+# Offline tests of the batch workload roles: no cluster is contacted.
+#
+#   cd tests/batch_workload && ansible-playbook test.yml
+#
+# They cover what can be decided without a cluster: the listing that both sides of a
+# transfer compare, the quantity filter, the job template, and the decision a rerun
+# takes for a job that already exists. Each check is built so that it can fail.
+
+- name: Batch workload roles, offline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    listing: "{{ playbook_dir }}/../../roles/batch_data_sync/files/listing.py"
+    batch_namespace: test-ns
+    batch_job_group: g1
+    batch_job_image: registry.example/ns/img:v1
+    batch_job_service_account: default
+    batch_job_workdir: /workspace
+    batch_job_env: {HOME: /tmp}
+    batch_job_gpus: 1
+    batch_job_cpu: "8"
+    batch_job_memory: 48Gi
+    batch_job_volumes:
+      - {pvc: in, mount_path: /inputs, read_only: true}
+      - {pvc: out, mount_path: /results}
+    batch_job_shm_size: 8Gi
+    batch_job_node_selector: {}
+    batch_job_tolerations: []
+    batch_job_backoff_limit: 0
+    batch_job_active_deadline_seconds: 100
+    batch_job_ttl_seconds_after_finished: ""
+    batch_jobs_replace_failed: false
+  tasks:
+    # ---- listing -------------------------------------------------------------------
+    - name: Make two identical trees and one that differs by a byte
+      ansible.builtin.shell: |
+        set -e
+        rm -rf "{{ playbook_dir }}/.tmp" && mkdir -p "{{ playbook_dir }}/.tmp/a/sub" "{{ playbook_dir }}/.tmp/b/sub" "{{ playbook_dir }}/.tmp/c/sub"
+        for d in a b c; do printf 'hello' > "{{ playbook_dir }}/.tmp/$d/x.txt"; printf 'world' > "{{ playbook_dir }}/.tmp/$d/sub/y.bin"; done
+        printf 'worle' > "{{ playbook_dir }}/.tmp/c/sub/y.bin"
+        mkdir -p "{{ playbook_dir }}/.tmp/l" && ln -s ../a/x.txt "{{ playbook_dir }}/.tmp/l/x.txt" && ln -s ../a/sub "{{ playbook_dir }}/.tmp/l/sub"
+        mkdir -p "{{ playbook_dir }}/.tmp/b/__pycache__" && printf 'junk' > "{{ playbook_dir }}/.tmp/b/__pycache__/z.pyc"
+      changed_when: false
+
+    - name: List the trees
+      ansible.builtin.command:
+        argv: "{{ ['python3', '-I', listing, playbook_dir ~ '/.tmp/' ~ item.dir] + item.args }}"
+      register: _l
+      changed_when: false
+      loop:
+        - {dir: a, args: []}
+        - {dir: b, args: ['--exclude=__pycache__']}
+        - {dir: b, args: []}
+        - {dir: c, args: []}
+        - {dir: c, args: ['--sha256']}
+        - {dir: a, args: ['--sha256']}
+        - {dir: missing, args: []}
+        - {dir: l, args: ['--follow']}
+        - {dir: l, args: []}
+
+    - name: Assert the listing behaves
+      ansible.builtin.assert:
+        that:
+          - (_l.results[0].stdout | from_json).files == 2
+          - (_l.results[0].stdout | from_json).bytes == 10
+          # identical trees, one with an excluded directory, list alike
+          - (_l.results[0].stdout | from_json).digest == (_l.results[1].stdout | from_json).digest
+          # without the exclusion the extra file is seen
+          - (_l.results[0].stdout | from_json).digest != (_l.results[2].stdout | from_json).digest
+          # same names and sizes, different content: equal by size, different by content
+          - (_l.results[0].stdout | from_json).digest == (_l.results[3].stdout | from_json).digest
+          - (_l.results[5].stdout | from_json).digest != (_l.results[4].stdout | from_json).digest
+          - not (_l.results[6].stdout | from_json).exists
+          # a tree of links lists like the real tree only when links are followed
+          - (_l.results[7].stdout | from_json).digest == (_l.results[0].stdout | from_json).digest
+          - (_l.results[8].stdout | from_json).digest != (_l.results[0].stdout | from_json).digest
+
+    # ---- quantities ----------------------------------------------------------------
+    - name: Load the quantity filter through its role
+      ansible.builtin.include_role:
+        name: batch_volumes
+        tasks_from: _noop.yml
+
+    - name: Assert quantities convert
+      ansible.builtin.assert:
+        that:
+          - ('500Gi' | k8s_bytes) == 536870912000
+          - ('1G' | k8s_bytes) == 1000000000
+          - ('100Gi' | k8s_bytes) < ('1Ti' | k8s_bytes)
+
+    # ---- job template --------------------------------------------------------------
+    - name: Render a job
+      ansible.builtin.set_fact:
+        _rendered: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/../../roles/batch_jobs/templates/job.yaml.j2') | from_yaml }}"
+      vars:
+        _job: {name: run-a, command: [python, run.py, --n, 3], env: {FOO: "1"}, gpus: 2}
+        _job_submit_digest: abc
+
+    - name: Assert the rendered job
+      ansible.builtin.assert:
+        that:
+          - _rendered.kind == 'Job'
+          - _rendered.metadata.name == 'run-a'
+          - _rendered.metadata.namespace == 'test-ns'
+          - _rendered.metadata.annotations['batch.openshift-playbook.io/spec-digest'] == 'abc'
+          - _rendered.spec.backoffLimit == 0
+          - _rendered.spec.template.spec.containers[0].command == ['python', 'run.py', '--n', '3']
+          - _rendered.spec.template.spec.containers[0].resources.limits['nvidia.com/gpu'] == '2'
+          - >-
+            (_rendered.spec.template.spec.containers[0].env | items2dict(key_name='name', value_name='value'))
+            == {'HOME': '/tmp', 'FOO': '1'}
+          - _rendered.spec.template.spec.containers[0].volumeMounts[0].readOnly
+          - not _rendered.spec.template.spec.containers[0].volumeMounts[1].readOnly
+          - _rendered.spec.template.spec.volumes | map(attribute='name') | list == ['vol-1', 'vol-2', 'shm']
+          - "'ttlSecondsAfterFinished' not in _rendered.spec"
+
+    # ---- rerun decisions -----------------------------------------------------------
+    - name: Compute the digest a first submission would record
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/batch_jobs/tasks/_evaluate_job.yml"
+      vars:
+        _job: {name: run-a, command: [python, run.py]}
+        _pre_jobs: {resources: []}
+        _jobs_evaluated: []
+
+    - name: Keep the digest
+      ansible.builtin.set_fact:
+        _d: "{{ _jobs_evaluated[0].digest }}"
+        _first: "{{ _jobs_evaluated[0].action }}"
+
+    - name: Evaluate the same job against four cluster states
+      ansible.builtin.include_tasks: _decide.yml
+      loop:
+        - {label: succeeded, digest: "{{ _d }}", status: {succeeded: 1}, command: [python, run.py], expect: keep}
+        - {label: running, digest: "{{ _d }}", status: {active: 1}, command: [python, run.py], expect: keep}
+        - {label: failed, digest: "{{ _d }}", status: {failed: 1}, command: [python, run.py], expect: conflict-failed}
+        - {label: changed spec, digest: "{{ _d }}", status: {succeeded: 1}, command: [python, other.py], expect: conflict}
+      loop_control:
+        loop_var: _case
+        label: "{{ _case.label }}"
+
+    - name: Evaluate two different jobs in one pass
+      ansible.builtin.include_tasks: _two_jobs.yml
+
+    - name: Assert a new job is created
+      ansible.builtin.assert:
+        that: _first == 'create'
+
+    - name: Clean up
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/.tmp"
+        state: absent

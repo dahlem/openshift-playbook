@@ -102,6 +102,10 @@ serveguard:
 # OCM API schema — pin API versions, response schemas, and field paths.
 # Bump api.*.version when migrating to a new OCM API version.
 # Update fields.* when the response JSON structure changes.
+batch:
+  # Transfer pod of batch_data_sync / batch_results_fetch: needs python3 and tar.
+  transfer_image: registry.access.redhat.com/ubi9/python-312:latest
+
 ocm:
   api:
     clusters_mgmt:

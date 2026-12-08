@@ -1,0 +1,20 @@
+---
+# A batch workload, end to end: namespace, volumes, image, inputs, jobs.
+# Every role checks its preconditions, changes only what is missing, and checks its
+# postconditions, so the playbook can be rerun at any point. See docs/batch-workload.md.
+#
+# Usage:
+#   ansible-playbook playbooks/batch-workload.yml -e @<workload>.yml
+#
+# The workload file belongs to the experiment, not to this repository
+# (scenarios/batch-workload/example.yml shows every variable).
+
+- name: Batch workload
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_experiment_namespace
+    - role: batch_volumes
+    - role: batch_image
+    - role: batch_data_sync
+    - role: batch_jobs

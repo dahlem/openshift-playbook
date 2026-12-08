@@ -1,0 +1,30 @@
+---
+# Private: decide what to do with one job. Appends to _jobs_evaluated:
+#   {job, digest, action}, action in create | keep | replace | conflict
+
+- name: "Compute the spec digest of {{ _job.name }}"
+  ansible.builtin.set_fact:
+    _job_digest: >-
+      {{ ({'job': _job, 'image': batch_job_image, 'env': batch_job_env, 'volumes': batch_job_volumes,
+           'workdir': batch_job_workdir, 'gpus': batch_job_gpus, 'cpu': batch_job_cpu,
+           'memory': batch_job_memory, 'node_selector': batch_job_node_selector,
+           'tolerations': batch_job_tolerations, 'shm': batch_job_shm_size}
+          | to_json(sort_keys=true) | hash('sha256'))[:32] }}
+
+- name: "Find an existing job named {{ _job.name }}"
+  ansible.builtin.set_fact:
+    _job_existing: "{{ _pre_jobs.resources | selectattr('metadata.name', 'equalto', _job.name) | list | first | default({}) }}"
+
+- name: "Decide the action for {{ _job.name }}"
+  ansible.builtin.set_fact:
+    _jobs_evaluated: >-
+      {{ _jobs_evaluated + [{
+           'job': _job,
+           'digest': _job_digest,
+           'action': (
+             'create' if not _job_existing
+             else 'conflict' if ((_job_existing.metadata.annotations | default({}))['batch.openshift-playbook.io/spec-digest'] | default('')) != _job_digest
+             else 'keep' if ((_job_existing.status.failed | default(0) | int) == 0)
+             else 'replace' if (batch_jobs_replace_failed | bool)
+             else 'conflict-failed')
+         }] }}

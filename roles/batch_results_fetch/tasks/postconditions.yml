@@ -1,0 +1,40 @@
+---
+# Post: every local copy lists exactly as its source on the claim did, and no transfer
+# pod is left behind. A local directory that already held other files fails this check
+# by design: fetch into a directory of its own.
+
+- name: Assert every result set was read
+  ansible.builtin.assert:
+    that: (_fetch_results | length) == (batch_fetch_items | length)
+    fail_msg: "Only {{ _fetch_results | length }} of {{ batch_fetch_items | length }} result sets were read."
+
+- name: Assert every local copy equals its source
+  ansible.builtin.assert:
+    that:
+      - item.local_after.digest == item.remote.digest
+      - item.local_after.files == item.remote.files
+    fail_msg: >-
+      {{ item.name }}: {{ item.dest }} lists {{ item.local_after.files }} files against
+      {{ item.remote.files }} on the claim. Extra local files, or an incomplete copy.
+  loop: "{{ _fetch_results }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Check that no transfer pod is left
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    name: "{{ batch_transfer_pod_name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _post_pod
+
+- name: Assert no transfer pod is left
+  ansible.builtin.assert:
+    that: _post_pod.resources | length == 0
+    fail_msg: "Pod {{ batch_transfer_pod_name }} is still present in {{ batch_namespace }}."
+
+- name: "batch_results_fetch postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      {% for r in _fetch_results %}{{ r.name }}: {{ r.remote.files }} files,
+      {{ r.remote.bytes | human_readable }} ({{ 'copied' if r.copied else 'already present' }}){{ '; ' if not loop.last }}{% endfor %}

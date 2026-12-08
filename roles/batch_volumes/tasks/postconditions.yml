@@ -1,0 +1,49 @@
+---
+# Post: every claim exists with at least the requested size and access mode.
+# A claim of a WaitForFirstConsumer class stays Pending until a pod mounts it;
+# that is the expected state, not a failure. Other classes must reach Bound.
+
+- name: Re-read the storage classes
+  kubernetes.core.k8s_info:
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: _post_storage_classes
+
+- name: Re-read each claim
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    name: "{{ item.name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _post_claims
+  loop: "{{ batch_volumes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  until: >-
+    _post_claims.resources | length > 0 and (
+      (_post_claims.resources[0].status.phase | default('')) == 'Bound' or
+      ((_post_storage_classes.resources
+        | selectattr('metadata.name', 'equalto', _post_claims.resources[0].spec.storageClassName)
+        | map(attribute='volumeBindingMode') | list | first | default('Immediate'))
+       == 'WaitForFirstConsumer'))
+  retries: "{{ (batch_volumes_bind_timeout | int / 10) | int }}"
+  delay: 10
+
+- name: Assert each claim matches the request
+  ansible.builtin.assert:
+    that:
+      - item.resources | length > 0
+      - item.resources[0].spec.resources.requests.storage | k8s_bytes >= item.item.size | k8s_bytes
+      - (item.item.access_mode | default('ReadWriteOnce')) in item.resources[0].spec.accessModes
+    fail_msg: >-
+      Claim {{ item.item.name }} in {{ batch_namespace }} is missing, smaller than
+      {{ item.item.size }}, or lacks access mode {{ item.item.access_mode | default('ReadWriteOnce') }}.
+  loop: "{{ _post_claims.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: "batch_volumes postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      {{ batch_volumes | length }} claim(s) present in {{ batch_namespace }}:
+      {% for r in _post_claims.results %}{{ r.item.name }}={{ r.resources[0].status.phase }}{{ ', ' if not loop.last }}{% endfor %}

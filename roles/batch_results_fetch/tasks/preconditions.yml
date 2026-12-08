@@ -1,0 +1,67 @@
+---
+# Pre (read-only): claims exist; no job of the group is still running; local parents exist.
+# What needs copying can only be known by reading the claims, which needs the transfer
+# pod, so that comparison and the free-space check are made in deploy, before any copy.
+
+- name: Load version constraints
+  ansible.builtin.include_vars:
+    file: "{{ versions_file }}"
+    name: versions
+  when: versions is not defined
+
+- name: Assert the item list is well formed
+  ansible.builtin.assert:
+    that:
+      - batch_fetch_items | length > 0
+      - batch_fetch_items | selectattr('name', 'undefined') | list | length == 0
+      - batch_fetch_items | selectattr('pvc', 'undefined') | list | length == 0
+      - batch_fetch_items | selectattr('src', 'undefined') | list | length == 0
+      - batch_fetch_items | selectattr('dest', 'undefined') | list | length == 0
+      - batch_fetch_items | map(attribute='dest') | reject('match', '^/') | list | length == 0
+      - batch_fetch_items | map(attribute='src') | select('match', '^/|.*\\.\\.') | list | length == 0
+    fail_msg: "batch_fetch_items must be a list of {name, pvc, src (inside the claim), dest (absolute local path)}."
+
+- name: Read the claims
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    namespace: "{{ batch_namespace }}"
+  register: _pre_claims
+
+- name: Assert every claim exists
+  ansible.builtin.assert:
+    that: item in (_pre_claims.resources | map(attribute='metadata.name') | list)
+    fail_msg: "Claim {{ item }} not found in {{ batch_namespace }}."
+  loop: "{{ batch_fetch_items | map(attribute='pvc') | list | unique }}"
+
+- name: Read the jobs of the group
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ batch_namespace }}"
+    label_selectors:
+      - "batch.openshift-playbook.io/group={{ batch_fetch_wait_for_group }}"
+  register: _pre_jobs
+  when: batch_fetch_wait_for_group | length > 0
+
+- name: Assert no job of the group is still running
+  ansible.builtin.assert:
+    that: >-
+      (_pre_jobs.resources | selectattr('status.active', 'defined')
+       | selectattr('status.active', 'gt', 0) | list | length) == 0
+    fail_msg: >-
+      Jobs of group {{ batch_fetch_wait_for_group }} are still running:
+      {{ _pre_jobs.resources | selectattr('status.active', 'defined') | selectattr('status.active', 'gt', 0)
+         | map(attribute='metadata.name') | join(', ') }}.
+      Results would be partial. Wait, or set batch_fetch_wait_for_group: "" to copy anyway.
+  when: batch_fetch_wait_for_group | length > 0
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: true
+    _transfer_claims: "{{ batch_fetch_items | map(attribute='pvc') | list | unique }}"
+    _fetch_results: []
+
+- name: "batch_results_fetch preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: "Reading {{ batch_fetch_items | length }} result set(s) from {{ batch_namespace }}."

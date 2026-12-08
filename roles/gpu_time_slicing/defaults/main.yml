@@ -1,0 +1,17 @@
+---
+# Advertise each physical GPU as several schedulable ones (NVIDIA time-slicing), so that
+# several small jobs share a card. Cluster-wide: every pod asking for nvidia.com/gpu gets a
+# share, not a card. There is NO memory isolation between the pods on one card: together
+# they must fit in its memory, and one that overruns can fail the others.
+#
+# 1 = a card per pod (time-slicing off).
+gpu_time_slicing_replicas: 4
+gpu_operator_namespace: nvidia-gpu-operator
+gpu_cluster_policy_name: gpu-cluster-policy
+gpu_time_slicing_configmap: time-slicing-config
+gpu_time_slicing_config_key: shared
+# The device plugin restarts when the setting changes. Pods already holding a GPU keep
+# running, but the scheduler's count is wrong until they end, so the change is refused
+# while any pod holds a GPU unless this is set.
+gpu_time_slicing_allow_running_pods: false
+gpu_time_slicing_timeout: 600

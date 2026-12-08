@@ -1,0 +1,26 @@
+---
+- name: Remove failed jobs that are to be replaced
+  kubernetes.core.k8s:
+    state: absent
+    api_version: batch/v1
+    kind: Job
+    name: "{{ item.job.name }}"
+    namespace: "{{ batch_namespace }}"
+    delete_options:
+      propagationPolicy: Foreground
+    wait: true
+    wait_timeout: 300
+  loop: "{{ _jobs_evaluated | selectattr('action', 'equalto', 'replace') | list }}"
+  loop_control:
+    label: "{{ item.job.name }}"
+
+- name: Submit the jobs
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('ansible.builtin.template', 'job.yaml.j2') | from_yaml }}"
+  vars:
+    _job: "{{ item.job }}"
+    _job_submit_digest: "{{ item.digest }}"
+  loop: "{{ _jobs_evaluated | rejectattr('action', 'equalto', 'keep') | list }}"
+  loop_control:
+    label: "{{ item.job.name }}"

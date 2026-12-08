@@ -1,0 +1,4 @@
+---
+# Private: nothing. Including it loads this role's filter plugin (used by the offline tests).
+- name: "batch_volumes: filters loaded"
+  ansible.builtin.meta: noop
