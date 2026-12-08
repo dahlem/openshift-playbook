@@ -1,0 +1,78 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "{{ _job.name }}"
+  namespace: "{{ batch_namespace }}"
+  labels:
+    app.kubernetes.io/managed-by: openshift-playbook
+    app.kubernetes.io/part-of: batch-workload
+    batch.openshift-playbook.io/group: "{{ batch_job_group }}"
+  annotations:
+    batch.openshift-playbook.io/spec-digest: "{{ _job_submit_digest }}"
+spec:
+  backoffLimit: {{ batch_job_backoff_limit }}
+  activeDeadlineSeconds: {{ batch_job_active_deadline_seconds }}
+{% if batch_job_ttl_seconds_after_finished | string | length > 0 %}
+  ttlSecondsAfterFinished: {{ batch_job_ttl_seconds_after_finished }}
+{% endif %}
+  template:
+    metadata:
+      labels:
+        batch.openshift-playbook.io/group: "{{ batch_job_group }}"
+        batch.openshift-playbook.io/job: "{{ _job.name }}"
+      annotations:
+        openshift.io/required-scc: restricted-v2
+    spec:
+      restartPolicy: Never
+      serviceAccountName: "{{ batch_job_service_account }}"
+{% if batch_job_node_selector %}
+      nodeSelector: {{ batch_job_node_selector | to_json }}
+{% endif %}
+{% if batch_job_tolerations %}
+      tolerations: {{ batch_job_tolerations | to_json }}
+{% endif %}
+      containers:
+        - name: job
+          image: "{{ batch_job_image }}"
+          workingDir: "{{ batch_job_workdir }}"
+          command: {{ _job.command | map('string') | list | to_json }}
+          env:
+{% for k, v in (batch_job_env | combine(_job.env | default({}))).items() %}
+            - name: "{{ k }}"
+              value: {{ v | string | to_json }}
+{% endfor %}
+          resources:
+            requests:
+              cpu: "{{ _job.cpu | default(batch_job_cpu) }}"
+              memory: "{{ _job.memory | default(batch_job_memory) }}"
+{% if (_job.gpus | default(batch_job_gpus) | int) > 0 %}
+              nvidia.com/gpu: "{{ _job.gpus | default(batch_job_gpus) }}"
+{% endif %}
+            limits:
+              cpu: "{{ _job.cpu | default(batch_job_cpu) }}"
+              memory: "{{ _job.memory | default(batch_job_memory) }}"
+{% if (_job.gpus | default(batch_job_gpus) | int) > 0 %}
+              nvidia.com/gpu: "{{ _job.gpus | default(batch_job_gpus) }}"
+{% endif %}
+          volumeMounts:
+{% for v in batch_job_volumes %}
+            - name: "vol-{{ loop.index }}"
+              mountPath: "{{ v.mount_path }}"
+              readOnly: {{ (v.read_only | default(false)) | bool | to_json }}
+{% endfor %}
+{% if batch_job_shm_size | string | length > 0 %}
+            - name: shm
+              mountPath: /dev/shm
+{% endif %}
+      volumes:
+{% for v in batch_job_volumes %}
+        - name: "vol-{{ loop.index }}"
+          persistentVolumeClaim:
+            claimName: "{{ v.pvc }}"
+{% endfor %}
+{% if batch_job_shm_size | string | length > 0 %}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: "{{ batch_job_shm_size }}"
+{% endif %}

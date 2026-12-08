@@ -1,0 +1,23 @@
+---
+# Build a workload image inside the cluster from a local directory (a binary build),
+# so that neither the source nor the image leaves the cluster.
+batch_namespace: batch-experiments
+batch_image_name: batch-workload
+batch_image_tag: latest
+# Absolute path of the build context on this machine, and the Containerfile inside it.
+batch_image_context_dir: ""
+batch_image_containerfile: Containerfile
+# Optional: an absolute path of a Containerfile kept outside the context (for example beside
+# the experiment's configuration). It is placed in the build as batch_image_containerfile.
+batch_image_containerfile_src: ""
+# Build arguments (ARG in the Containerfile), a mapping of strings. Part of the image's identity.
+batch_image_build_args: {}
+# fnmatch patterns left out of the context (tested on every path component).
+batch_image_context_excludes: [".git", ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".DS_Store"]
+# Build pod resources (a namespace quota on cpu and memory rejects pods without them).
+batch_image_build_cpu: "4"
+batch_image_build_memory: 16Gi
+batch_image_build_timeout: 3600
+# false: do not build; only verify that batch_image_ref can be used as given.
+batch_image_build: true
+batch_image_ref: ""

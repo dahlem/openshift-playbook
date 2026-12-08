@@ -1,0 +1,128 @@
+---
+# Pre (read-only): the namespace, image and claims exist; the cluster can schedule the
+# largest GPU request; no existing job would be overwritten. Sets _deploy_needed and
+# _jobs_evaluated.
+
+- name: Assert the job list is well formed
+  ansible.builtin.assert:
+    that:
+      - batch_jobs | length > 0
+      - batch_jobs | selectattr('name', 'undefined') | list | length == 0
+      - batch_jobs | selectattr('command', 'undefined') | list | length == 0
+      - (batch_jobs | map(attribute='name') | list | unique | length) == (batch_jobs | length)
+      - batch_jobs | map(attribute='name') | reject('match', '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$') | list | length == 0
+      - batch_job_image | length > 0
+    fail_msg: >-
+      batch_jobs must be a non-empty list of {name, command, ...} with unique DNS-label names,
+      and batch_job_image must be set (run batch_image first, or give it).
+
+- name: Check the namespace
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ batch_namespace }}"
+  register: _pre_namespace
+
+- name: Assert the namespace exists
+  ansible.builtin.assert:
+    that: _pre_namespace.resources | length > 0
+    fail_msg: "Namespace {{ batch_namespace }} not found. Run batch_experiment_namespace first."
+
+- name: Read the claims
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    namespace: "{{ batch_namespace }}"
+  register: _pre_claims
+
+- name: Assert every mounted claim exists
+  ansible.builtin.assert:
+    that: item.pvc in (_pre_claims.resources | map(attribute='metadata.name') | list)
+    fail_msg: "Claim {{ item.pvc }} not found in {{ batch_namespace }}. Run batch_volumes first."
+  loop: "{{ batch_job_volumes }}"
+  loop_control:
+    label: "{{ item.pvc }}"
+
+- name: Read the image stream tag when the image is in this namespace's registry
+  kubernetes.core.k8s_info:
+    api_version: image.openshift.io/v1
+    kind: ImageStreamTag
+    name: "{{ batch_job_image | regex_replace('^.*/', '') }}"
+    namespace: "{{ batch_namespace }}"
+  register: _pre_image
+  when: batch_job_image is match('image-registry.openshift-image-registry.svc:5000/' ~ batch_namespace ~ '/')
+
+- name: Assert the image exists
+  ansible.builtin.assert:
+    that: _pre_image.resources | length > 0
+    fail_msg: "Image {{ batch_job_image }} not found. Run batch_image first."
+  when: batch_job_image is match('image-registry.openshift-image-registry.svc:5000/' ~ batch_namespace ~ '/')
+
+- name: Read the nodes
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  register: _pre_nodes
+
+- name: Compute the largest GPU count one node offers
+  ansible.builtin.set_fact:
+    _jobs_gpu_per_node_max: >-
+      {%- set ns = namespace(m=0) -%}
+      {%- for n in _pre_nodes.resources -%}
+      {%- set g = ((n.status.allocatable | default({}))['nvidia.com/gpu'] | default(0)) | int -%}
+      {%- if g > ns.m -%}{%- set ns.m = g -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.m }}
+    _jobs_gpu_request_max: >-
+      {{ batch_jobs | map(attribute='gpus', default=batch_job_gpus) | map('int') | max }}
+
+- name: Assert some node can run the largest GPU request
+  ansible.builtin.assert:
+    that: (_jobs_gpu_per_node_max | int) >= (_jobs_gpu_request_max | int)
+    fail_msg: >-
+      A job requests {{ _jobs_gpu_request_max }} GPU(s) but no node offers more than
+      {{ _jobs_gpu_per_node_max }} allocatable. Add a GPU machine pool (playbooks/rosa-gpu-pool.yml)
+      or wait for the GPU operator to finish.
+
+- name: Read the existing jobs
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ batch_namespace }}"
+  register: _pre_jobs
+
+- name: Reset the evaluation
+  ansible.builtin.set_fact:
+    _jobs_evaluated: []
+
+- name: Evaluate each job
+  ansible.builtin.include_tasks: _evaluate_job.yml
+  loop: "{{ batch_jobs }}"
+  loop_control:
+    loop_var: _job
+    label: "{{ _job.name }}"
+
+- name: Assert no existing job would be overwritten
+  ansible.builtin.assert:
+    that: _jobs_evaluated | selectattr('action', 'match', '^conflict') | list | length == 0
+    fail_msg: >-
+      Refusing to overwrite:
+      {% for e in _jobs_evaluated | selectattr('action', 'match', '^conflict') %}{{ e.job.name }}
+      ({{ 'exists with a different spec' if e.action == 'conflict' else 'exists and failed' }}){{ '; ' if not loop.last }}{% endfor %}.
+      Rename the job, or for a failed job with the same spec set batch_jobs_replace_failed: true
+      after checking that its partial output is out of the way.
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: "{{ _jobs_evaluated | rejectattr('action', 'equalto', 'keep') | list | length > 0 }}"
+
+- name: "batch_jobs: already complete, skipping deploy."
+  ansible.builtin.debug:
+    msg: "batch_jobs: all {{ batch_jobs | length }} jobs already exist with the same spec."
+  when: not (_deploy_needed | bool)
+
+- name: "batch_jobs preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      To submit: {{ _jobs_evaluated | rejectattr('action', 'equalto', 'keep') | map(attribute='job.name') | join(', ') }}
+  when: _deploy_needed | bool

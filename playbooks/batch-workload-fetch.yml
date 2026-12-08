@@ -1,0 +1,11 @@
+---
+# Bring the results of a batch workload back to this machine.
+#
+# Usage:
+#   ansible-playbook playbooks/batch-workload-fetch.yml -e @<workload>.yml
+
+- name: Fetch the results of a batch workload
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_results_fetch

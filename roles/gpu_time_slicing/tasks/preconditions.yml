@@ -1,0 +1,103 @@
+---
+# Pre (read-only): the GPU operator's policy exists; GPU nodes exist; no pod holds a GPU.
+# Sets _deploy_needed, _ts_physical (GPUs per node, from the operator's own count label).
+
+- name: Assert the replica count is a positive integer
+  ansible.builtin.assert:
+    that: (gpu_time_slicing_replicas | int) >= 1
+    fail_msg: "gpu_time_slicing_replicas must be 1 or more."
+
+- name: Read the cluster policy
+  kubernetes.core.k8s_info:
+    api_version: nvidia.com/v1
+    kind: ClusterPolicy
+    name: "{{ gpu_cluster_policy_name }}"
+  register: _pre_policy
+
+- name: Assert the cluster policy exists
+  ansible.builtin.assert:
+    that: _pre_policy.resources | length > 0
+    fail_msg: "ClusterPolicy {{ gpu_cluster_policy_name }} not found. Run the gpu_stack role first."
+
+- name: Read the GPU nodes
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+    label_selectors:
+      - nvidia.com/gpu.present=true
+  register: _pre_nodes
+
+- name: Assert there are GPU nodes
+  ansible.builtin.assert:
+    that: _pre_nodes.resources | length > 0
+    fail_msg: "No node carries nvidia.com/gpu.present=true. Add a GPU machine pool first."
+
+- name: Compute the expected and the current state
+  ansible.builtin.set_fact:
+    _ts_wanted: >-
+      {%- set out = {} -%}
+      {%- for n in _pre_nodes.resources -%}
+      {%- set _ = out.update({n.metadata.name: (n.metadata.labels['nvidia.com/gpu.count'] | int) * (gpu_time_slicing_replicas | int)}) -%}
+      {%- endfor -%}
+      {{ out }}
+    _ts_current: >-
+      {%- set out = {} -%}
+      {%- for n in _pre_nodes.resources -%}
+      {%- set _ = out.update({n.metadata.name: ((n.status.allocatable | default({}))['nvidia.com/gpu'] | default(0)) | int}) -%}
+      {%- endfor -%}
+      {{ out }}
+    _ts_policy_config: "{{ (_pre_policy.resources[0].spec.devicePlugin | default({})).config | default({}) }}"
+
+- name: Read the time-slicing configuration
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: "{{ gpu_time_slicing_configmap }}"
+    namespace: "{{ gpu_operator_namespace }}"
+  register: _pre_config
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: "{{ _ts_wanted != _ts_current }}"
+
+- name: Read the pods
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    field_selectors:
+      - status.phase=Running
+  register: _pre_pods
+  when: _deploy_needed | bool
+
+- name: List the running pods that hold a GPU
+  ansible.builtin.set_fact:
+    _ts_gpu_pods: >-
+      {%- set out = [] -%}
+      {%- for p in _pre_pods.resources | default([]) -%}
+      {%- for c in p.spec.containers -%}
+      {%- if (((c.resources | default({})).limits | default({}))['nvidia.com/gpu'] | default(0)) | int > 0 -%}
+      {%- set _ = out.append(p.metadata.namespace ~ '/' ~ p.metadata.name) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out | unique }}
+  when: _deploy_needed | bool
+
+- name: Assert no running pod holds a GPU
+  ansible.builtin.assert:
+    that: (_ts_gpu_pods | length == 0) or (gpu_time_slicing_allow_running_pods | bool)
+    fail_msg: >-
+      These running pods hold a GPU: {{ _ts_gpu_pods | join(', ') }}. Wait for them, or set
+      gpu_time_slicing_allow_running_pods: true (they keep running; the count of free GPUs is
+      wrong until they end).
+  when: _deploy_needed | bool
+
+- name: "gpu_time_slicing: already complete, skipping deploy."
+  ansible.builtin.debug:
+    msg: "gpu_time_slicing: nodes already advertise {{ _ts_current }}."
+  when: not (_deploy_needed | bool)
+
+- name: "gpu_time_slicing preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: "Advertised GPUs now {{ _ts_current }}, wanted {{ _ts_wanted }}."
+  when: _deploy_needed | bool

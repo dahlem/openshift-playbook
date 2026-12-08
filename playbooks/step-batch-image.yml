@@ -1,0 +1,11 @@
+---
+# Step: Build the workload image inside the cluster
+#
+# Usage:
+#   ansible-playbook playbooks/step-batch-image.yml -e @<workload>.yml
+
+- name: Build the workload image inside the cluster
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_image

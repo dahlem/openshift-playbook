@@ -1,0 +1,38 @@
+---
+- name: Write the time-slicing configuration
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "{{ gpu_time_slicing_configmap }}"
+        namespace: "{{ gpu_operator_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: openshift-playbook
+      data: "{{ {gpu_time_slicing_config_key: _ts_config | to_nice_yaml} }}"
+  vars:
+    _ts_config:
+      version: v1
+      flags:
+        migStrategy: none
+      sharing:
+        timeSlicing:
+          renameByDefault: false
+          failRequestsGreaterThanOne: false
+          resources:
+            - name: nvidia.com/gpu
+              replicas: "{{ gpu_time_slicing_replicas | int }}"
+
+- name: Point the device plugin at the configuration
+  kubernetes.core.k8s:
+    state: patched
+    api_version: nvidia.com/v1
+    kind: ClusterPolicy
+    name: "{{ gpu_cluster_policy_name }}"
+    definition:
+      spec:
+        devicePlugin:
+          config:
+            name: "{{ gpu_time_slicing_configmap }}"
+            default: "{{ gpu_time_slicing_config_key }}"

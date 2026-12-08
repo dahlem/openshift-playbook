@@ -1,0 +1,36 @@
+---
+# Private: start the transfer pod with the claims in _transfer_claims mounted at
+# /mnt/<claim>, and put the listing script in it. Shared with batch_results_fetch.
+
+- name: Refuse to reuse a transfer pod that someone else is using
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    name: "{{ batch_transfer_pod_name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _transfer_existing
+
+- name: Assert no transfer pod is present
+  ansible.builtin.assert:
+    that: _transfer_existing.resources | length == 0
+    fail_msg: >-
+      Pod {{ batch_transfer_pod_name }} already exists in {{ batch_namespace }}: another
+      transfer is running, or an earlier one was interrupted. Check it, delete it, and rerun.
+
+- name: Start the transfer pod
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('ansible.builtin.template', role_path ~ '/../batch_data_sync/templates/transfer-pod.yaml.j2') | from_yaml }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: "{{ batch_transfer_start_timeout }}"
+
+- name: Copy the listing script into the pod
+  kubernetes.core.k8s_cp:
+    namespace: "{{ batch_namespace }}"
+    pod: "{{ batch_transfer_pod_name }}"
+    remote_path: /tmp/listing.py
+    local_path: "{{ role_path }}/../batch_data_sync/files/listing.py"
+    state: to_pod

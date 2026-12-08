@@ -1,0 +1,122 @@
+---
+# Pre (read-only): the context exists; the namespace exists; the integrated registry is
+# managed. Sets _image_context (the listing of the context) and _deploy_needed: the image
+# is rebuilt only when the context changed since the tag was built.
+
+- name: Assert an image reference is given when no build is requested
+  ansible.builtin.assert:
+    that: batch_image_ref | length > 0
+    fail_msg: "batch_image_build is false, so batch_image_ref must name the image to use."
+  when: not (batch_image_build | bool)
+
+- name: Skip the build when an image reference is given
+  ansible.builtin.set_fact:
+    _deploy_needed: false
+  when: not (batch_image_build | bool)
+
+- name: Check the build context
+  ansible.builtin.stat:
+    path: "{{ batch_image_context_dir }}"
+  register: _image_context_stat
+  when: batch_image_build | bool
+
+- name: Check the Containerfile
+  ansible.builtin.stat:
+    path: >-
+      {{ batch_image_containerfile_src if (batch_image_containerfile_src | length > 0)
+         else batch_image_context_dir ~ '/' ~ batch_image_containerfile }}
+    checksum_algorithm: sha256
+  register: _image_containerfile
+  when: batch_image_build | bool
+
+- name: Assert the build context has its Containerfile
+  ansible.builtin.assert:
+    that:
+      - batch_image_context_dir | length > 0
+      - _image_context_stat.stat.exists and _image_context_stat.stat.isdir
+      - _image_containerfile.stat.exists
+    fail_msg: >-
+      The build context '{{ batch_image_context_dir }}' must be a directory, and the Containerfile
+      ({{ batch_image_containerfile_src | default(batch_image_containerfile, true) }}) must exist."
+  when: batch_image_build | bool
+
+- name: List the build context
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-I', role_path ~ '/../batch_data_sync/files/listing.py', batch_image_context_dir, '--sha256']
+         + (batch_image_context_excludes | map('regex_replace', '^', '--exclude=') | list) }}
+  register: _image_listing
+  changed_when: false
+  when: batch_image_build | bool
+
+- name: Check the namespace
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ batch_namespace }}"
+  register: _pre_namespace
+  when: batch_image_build | bool
+
+- name: Assert the namespace exists
+  ansible.builtin.assert:
+    that: _pre_namespace.resources | length > 0
+    fail_msg: "Namespace {{ batch_namespace }} not found. Run batch_experiment_namespace first."
+  when: batch_image_build | bool
+
+- name: Read the integrated registry configuration
+  kubernetes.core.k8s_info:
+    api_version: imageregistry.operator.openshift.io/v1
+    kind: Config
+    name: cluster
+  register: _pre_registry
+  when: batch_image_build | bool
+
+- name: Assert the integrated registry is managed
+  ansible.builtin.assert:
+    that:
+      - _pre_registry.resources | length > 0
+      - _pre_registry.resources[0].spec.managementState == 'Managed'
+    fail_msg: >-
+      The integrated image registry is not Managed on this cluster, so an in-cluster build
+      has nowhere to push. Enable it, or set batch_image_build: false and batch_image_ref.
+  when: batch_image_build | bool
+
+- name: Read the image stream
+  kubernetes.core.k8s_info:
+    api_version: image.openshift.io/v1
+    kind: ImageStream
+    name: "{{ batch_image_name }}"
+    namespace: "{{ batch_namespace }}"
+  register: _pre_stream
+  when: batch_image_build | bool
+
+- name: Evaluate the image
+  ansible.builtin.set_fact:
+    _image_context: >-
+      {{ (_image_listing.stdout | from_json)
+         | combine({'digest': ((_image_listing.stdout | from_json).digest ~ ':' ~ _image_containerfile.stat.checksum ~ ':' ~ (batch_image_build_args | to_json(sort_keys=true))) | hash('sha256')}) }}
+    _image_annotation: "batch.openshift-playbook.io/context-{{ batch_image_tag | regex_replace('[^A-Za-z0-9_.-]', '-') }}"
+    _image_tags_built: >-
+      {{ (_pre_stream.resources | first | default({})).status.tags | default([])
+         | map(attribute='tag') | list }}
+  when: batch_image_build | bool
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: >-
+      {{ not (batch_image_tag in _image_tags_built and
+              ((_pre_stream.resources | first | default({})).metadata.annotations | default({}))[_image_annotation] | default('')
+              == _image_context.digest) }}
+  when: batch_image_build | bool
+
+- name: "batch_image: already complete, skipping deploy."
+  ansible.builtin.debug:
+    msg: "batch_image: {{ batch_image_name }}:{{ batch_image_tag }} is built from the context as it is now."
+  when: (batch_image_build | bool) and not (_deploy_needed | bool)
+
+- name: "batch_image preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      Building {{ batch_image_name }}:{{ batch_image_tag }} from {{ batch_image_context_dir }}
+      ({{ _image_context.files }} files, {{ _image_context.bytes | human_readable }}).
+  when: (batch_image_build | bool) and (_deploy_needed | bool)

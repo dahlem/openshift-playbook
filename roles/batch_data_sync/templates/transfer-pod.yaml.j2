@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ batch_transfer_pod_name }}"
+  namespace: "{{ batch_namespace }}"
+  labels:
+    app.kubernetes.io/managed-by: openshift-playbook
+    app.kubernetes.io/part-of: batch-workload
+    app.kubernetes.io/component: transfer
+  annotations:
+    # Admit under the restricted policy even when a cluster admin creates the pod, so that
+    # the namespace's user and volume group are assigned and a new volume is writable.
+    openshift.io/required-scc: restricted-v2
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 5
+{% if batch_transfer_node_selector %}
+  nodeSelector: {{ batch_transfer_node_selector | to_json }}
+{% endif %}
+{% if batch_transfer_tolerations %}
+  tolerations: {{ batch_transfer_tolerations | to_json }}
+{% endif %}
+  containers:
+    - name: transfer
+      image: "{{ batch_transfer_image }}"
+      command: ["sleep", "infinity"]
+      env:
+        - name: HOME
+          value: /tmp
+      resources:
+        requests:
+          cpu: "{{ batch_transfer_cpu }}"
+          memory: "{{ batch_transfer_memory }}"
+        limits:
+          cpu: "{{ batch_transfer_cpu }}"
+          memory: "{{ batch_transfer_memory }}"
+      volumeMounts:
+{% for claim in _transfer_claims %}
+        - name: "vol-{{ loop.index }}"
+          mountPath: "/mnt/{{ claim }}"
+{% endfor %}
+  volumes:
+{% for claim in _transfer_claims %}
+    - name: "vol-{{ loop.index }}"
+      persistentVolumeClaim:
+        claimName: "{{ claim }}"
+{% endfor %}

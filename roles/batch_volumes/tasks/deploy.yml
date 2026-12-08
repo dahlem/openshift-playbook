@@ -1,0 +1,23 @@
+---
+- name: Create the missing claims
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: "{{ item.name }}"
+        namespace: "{{ batch_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: openshift-playbook
+          app.kubernetes.io/part-of: batch-workload
+      spec:
+        accessModes:
+          - "{{ item.access_mode | default('ReadWriteOnce') }}"
+        storageClassName: "{{ item.storage_class | default(_volumes_default_class) }}"
+        resources:
+          requests:
+            storage: "{{ item.size }}"
+  loop: "{{ _volumes_missing }}"
+  loop_control:
+    label: "{{ item.name }}"

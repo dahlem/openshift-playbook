@@ -1,0 +1,37 @@
+---
+- name: Check the oc session
+  ansible.builtin.command: oc whoami
+  register: _login_cluster_user
+  changed_when: false
+  failed_when: false
+
+- name: Assert the oc session is valid
+  ansible.builtin.assert:
+    that: _login_cluster_user.rc == 0
+    fail_msg: >-
+      No valid oc session. Log in (oc login ..., or run playbooks/login.yml with the cloud
+      sessions active) and re-run.
+
+- name: Read the API URL of the session
+  ansible.builtin.command: oc whoami --show-server
+  register: _login_cluster_server
+  changed_when: false
+
+- name: Assert the session points at the expected cluster
+  ansible.builtin.assert:
+    that: _login_cluster_server.stdout | trim == login_cluster_api_url
+    fail_msg: >-
+      The oc session points at {{ _login_cluster_server.stdout | trim }}, not at
+      {{ login_cluster_api_url }}.
+  when: login_cluster_api_url | length > 0
+
+- name: Check that the API answers with this session
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: default
+  register: _login_cluster_api
+
+- name: "login_cluster: VERIFIED"
+  ansible.builtin.debug:
+    msg: "oc: {{ _login_cluster_user.stdout }} on {{ _login_cluster_server.stdout | trim }}"

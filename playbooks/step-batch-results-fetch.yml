@@ -1,0 +1,11 @@
+---
+# Step: Copy results from the claims to this machine
+#
+# Usage:
+#   ansible-playbook playbooks/step-batch-results-fetch.yml -e @<workload>.yml
+
+- name: Copy results from the claims to this machine
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: batch_results_fetch

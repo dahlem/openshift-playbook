@@ -1,0 +1,12 @@
+---
+# Step: share each GPU between several pods (NVIDIA time-slicing). Cluster-wide.
+#
+# Usage:
+#   ansible-playbook playbooks/step-gpu-time-slicing.yml -e gpu_time_slicing_replicas=4
+#   ansible-playbook playbooks/step-gpu-time-slicing.yml -e gpu_time_slicing_replicas=1   # off
+
+- name: GPU time-slicing
+  hosts: localhost
+  roles:
+    - role: login_cluster
+    - role: gpu_time_slicing

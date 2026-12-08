@@ -1,0 +1,19 @@
+---
+- name: Read the results through a transfer pod
+  block:
+    - name: Start the transfer pod
+      ansible.builtin.include_role:
+        name: batch_data_sync
+        tasks_from: _transfer_pod_start.yml
+
+    - name: Fetch each result set
+      ansible.builtin.include_tasks: _fetch_item.yml
+      loop: "{{ batch_fetch_items }}"
+      loop_control:
+        loop_var: _item
+        label: "{{ _item.name }}"
+  always:
+    - name: Stop the transfer pod
+      ansible.builtin.include_role:
+        name: batch_data_sync
+        tasks_from: _transfer_pod_stop.yml

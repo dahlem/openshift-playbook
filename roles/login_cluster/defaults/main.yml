@@ -1,0 +1,7 @@
+---
+# Check the cluster session only. For playbooks whose roles talk to the cluster API and
+# nothing else (the batch workload roles): they must not stop because a cloud session,
+# which they never use, has expired during a long run.
+#
+# Optional: the API URL the session must point at. Empty = any cluster the session is on.
+login_cluster_api_url: ""

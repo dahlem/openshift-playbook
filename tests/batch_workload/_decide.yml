@@ -1,0 +1,17 @@
+---
+- name: "Evaluate: {{ _case.label }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/batch_jobs/tasks/_evaluate_job.yml"
+  vars:
+    _job: {name: run-a, command: "{{ _case.command }}"}
+    _jobs_evaluated: []
+    _pre_jobs:
+      resources:
+        - metadata:
+            name: run-a
+            annotations: {"batch.openshift-playbook.io/spec-digest": "{{ _case.digest }}"}
+          status: "{{ _case.status }}"
+
+- name: "Assert: {{ _case.label }} -> {{ _case.expect }}"
+  ansible.builtin.assert:
+    that: _jobs_evaluated[-1].action == _case.expect
+    fail_msg: "{{ _case.label }}: got {{ _jobs_evaluated[-1].action }}, expected {{ _case.expect }}"

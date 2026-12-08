@@ -1,0 +1,72 @@
+---
+# Post: every job exists with the submitted spec and none has failed. With
+# batch_jobs_wait, also: every job has succeeded.
+
+- name: Wait for the jobs to finish
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ batch_namespace }}"
+    label_selectors:
+      - "batch.openshift-playbook.io/group={{ batch_job_group }}"
+  register: _post_wait
+  until: >-
+    (_post_wait.resources | selectattr('metadata.name', 'in', batch_jobs | map(attribute='name') | list)
+     | selectattr('status.active', 'defined') | selectattr('status.active', 'gt', 0) | list | length) == 0
+    and
+    (_post_wait.resources | selectattr('metadata.name', 'in', batch_jobs | map(attribute='name') | list)
+     | list | length) == (batch_jobs | length)
+  retries: "{{ (batch_jobs_wait_timeout | int / 60) | int }}"
+  delay: 60
+  when: batch_jobs_wait | bool
+
+- name: Re-read the jobs
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ batch_namespace }}"
+  register: _post_jobs
+
+- name: Summarise the jobs
+  ansible.builtin.set_fact:
+    _jobs_status: >-
+      {%- set out = [] -%}
+      {%- for e in _jobs_evaluated -%}
+      {%- set j = _post_jobs.resources | selectattr('metadata.name', 'equalto', e.job.name) | list | first | default({}) -%}
+      {%- set _ = out.append({
+             'name': e.job.name,
+             'present': (j | length > 0),
+             'digest_ok': ((j.metadata.annotations | default({}))['batch.openshift-playbook.io/spec-digest'] | default('')) == e.digest if j else false,
+             'active': (j.status.active | default(0) | int) if j else 0,
+             'succeeded': (j.status.succeeded | default(0) | int) if j else 0,
+             'failed': (j.status.failed | default(0) | int) if j else 0}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Assert every job is present with the submitted spec and has not failed
+  ansible.builtin.assert:
+    that:
+      - item.present
+      - item.digest_ok
+      - item.failed == 0
+    fail_msg: >-
+      Job {{ item.name }}: {{ 'missing' if not item.present else 'spec differs from the submission' if not item.digest_ok else 'failed' }}.
+      Logs: oc logs -n {{ batch_namespace }} job/{{ item.name }}
+  loop: "{{ _jobs_status }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Assert every job succeeded
+  ansible.builtin.assert:
+    that: item.succeeded >= 1
+    fail_msg: "Job {{ item.name }} did not succeed within the wait."
+  loop: "{{ _jobs_status }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: batch_jobs_wait | bool
+
+- name: "batch_jobs postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      {% for s in _jobs_status %}{{ s.name }}: {{ 'succeeded' if s.succeeded else 'running' if s.active else 'pending' }}{{ '; ' if not loop.last }}{% endfor %}.
+      Watch: oc get jobs -n {{ batch_namespace }} -l batch.openshift-playbook.io/group={{ batch_job_group }}
