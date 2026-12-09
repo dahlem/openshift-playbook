@@ -78,6 +78,28 @@
           - (_l.results[8].stdout | from_json).digest != (_l.results[0].stdout | from_json).digest
 
     # ---- quantities ----------------------------------------------------------------
+    - name: Make a tree with a top-level and a nested directory of the same name
+      ansible.builtin.shell: |
+        set -e
+        rm -rf "{{ playbook_dir }}/.tmp/anch" && mkdir -p "{{ playbook_dir }}/.tmp/anch/data" "{{ playbook_dir }}/.tmp/anch/src/pkg/data"
+        printf 'x' > "{{ playbook_dir }}/.tmp/anch/data/big"
+        printf 'y' > "{{ playbook_dir }}/.tmp/anch/src/pkg/data/mod.py"
+        printf 'z' > "{{ playbook_dir }}/.tmp/anch/keep"
+      changed_when: false
+
+    - name: List it with an anchored and an unanchored exclusion
+      ansible.builtin.command:
+        argv: ["python3", "-I", "{{ listing }}", "{{ playbook_dir }}/.tmp/anch", "--exclude={{ item }}"]
+      register: _anch
+      changed_when: false
+      loop: ["/data", "data"]
+
+    - name: Assert an anchored pattern drops only the top-level directory, as rsync does
+      ansible.builtin.assert:
+        that:
+          - (_anch.results[0].stdout | from_json).files == 2
+          - (_anch.results[1].stdout | from_json).files == 1
+
     - name: Load the quantity filter through its role
       ansible.builtin.include_role:
         name: batch_volumes

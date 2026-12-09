@@ -25,8 +25,18 @@ STATE = ".batch-transfer.json"
 
 
 def excluded(rel, patterns):
+    """As rsync --exclude: a pattern with a leading '/' is anchored at the root (it matches the
+    path or one of its leading directories); any other pattern matches the path or any
+    component of it."""
     parts = rel.split("/")
-    return any(fnmatch.fnmatch(rel, p) or any(fnmatch.fnmatch(c, p) for c in parts) for p in patterns)
+    for p in patterns:
+        if p.startswith("/"):
+            a = p.lstrip("/")
+            if any(fnmatch.fnmatch("/".join(parts[: i + 1]), a) for i in range(len(parts))):
+                return True
+        elif fnmatch.fnmatch(rel, p) or any(fnmatch.fnmatch(c, p) for c in parts):
+            return True
+    return False
 
 
 def sha256(path):

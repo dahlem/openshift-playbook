@@ -114,6 +114,8 @@ ansible-playbook playbooks/step-gpu-pool-scale.yml -e @workload.yml -e gpu_pool_
   `batch_memory_quota` to what the jobs need in total.
 - **Images.** `batch_image` needs the integrated registry. Without it, set
   `batch_image_build: false` and `batch_image_ref` to an image the cluster can pull.
+- **Exclusions** follow rsync: `/data` drops only the top-level `data`; `data` drops every
+  path component of that name (a package called `data` included).
 - **Fetching large results.** Results come back as one compressed stream per item, retried
   if the connection breaks. Give one item per run directory rather than one for a whole tree,
   so that a broken stream costs one directory.
