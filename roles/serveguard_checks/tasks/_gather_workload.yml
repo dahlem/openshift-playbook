@@ -4,6 +4,10 @@
 
 - name: Find the serveguard collection
   ansible.builtin.command: ansible-galaxy collection list {{ serveguard_collection }} --format json
+  # The module does not run in the repository, so ansible-galaxy would not read its
+  # ansible.cfg: pass the running playbook's own collections path.
+  environment:
+    ANSIBLE_COLLECTIONS_PATH: "{{ lookup('ansible.builtin.config', 'COLLECTIONS_PATHS') | join(':') }}"
   register: _sg_coll_list
   changed_when: false
   failed_when: false
