@@ -22,11 +22,8 @@
     and (_post_nodes.resources
          | json_query('[?status.conditions[?type==`Ready` && status==`True`]]') | length) == gpu_pool_replicas | int
     and (_post_nodes.resources
-         | selectattr('status.allocatable', 'defined')
-         | map(attribute='status.allocatable')
-         | selectattr('nvidia.com/gpu', 'defined')
-         | rejectattr('nvidia.com/gpu', 'equalto', '0')
-         | list | length) == gpu_pool_replicas | int
+         | json_query('[?to_number(status.allocatable.\"nvidia.com/gpu\" || `\"0\"`) > `0`]')
+         | length) == gpu_pool_replicas | int
   retries: "{{ gpu_pool_scale_retries }}"
   delay: "{{ gpu_pool_scale_delay }}"
 

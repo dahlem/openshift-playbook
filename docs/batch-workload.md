@@ -94,6 +94,9 @@ ansible-playbook playbooks/step-gpu-pool-scale.yml -e @workload.yml -e gpu_pool_
   each Ready and advertising GPUs. Offline test: `cd tests/gpu_pool_scale && ansible-playbook test.yml`.
 - **Time-slicing is cluster-wide**: the new node advertises its cards times the replica count
   too. On a one-card node, a job that requests every slot has the card to itself.
+- **Builds** run wherever the scheduler puts them; set `batch_image_build_node_selector`
+  (e.g. the worker pool's `hypershift.openshift.io/nodePool` label) to keep them off other
+  workloads' GPU nodes.
 - **`login`** compares the `oc` session with `rosa_cluster_name`; set it to the cluster the
   session is on, or the role tries other credentials.
 
