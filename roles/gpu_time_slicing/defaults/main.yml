@@ -4,7 +4,8 @@
 # share, not a card. There is NO memory isolation between the pods on one card: together
 # they must fit in its memory, and one that overruns can fail the others.
 #
-# 1 = a card per pod (time-slicing off).
+# 1 = a card per pod (time-slicing off: the sharing block is left out, because the
+# device plugin rejects replicas < 2).
 gpu_time_slicing_replicas: 4
 gpu_operator_namespace: nvidia-gpu-operator
 gpu_cluster_policy_name: gpu-cluster-policy

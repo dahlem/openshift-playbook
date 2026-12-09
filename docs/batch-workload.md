@@ -62,6 +62,9 @@ ansible-playbook playbooks/step-gpu-time-slicing.yml -e gpu_time_slicing_replica
 cluster-wide and gives no memory isolation: the pods on one card must fit in its memory
 together. It refuses to change the setting while a running pod holds a GPU, and its
 postcondition is that every GPU node advertises its physical count times the replica count.
+Replicas 1 writes a configuration with no sharing block (the NVIDIA device plugin rejects
+`replicas: 1` and then advertises no GPUs), and any change restarts the device plugin and
+feature discovery so the node labels follow.
 Raise `batch_gpu_quota`, and lower each job's `cpu` and `memory`, to use the extra slots.
 
 ## A GPU pool of one's own
