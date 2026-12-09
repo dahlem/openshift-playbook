@@ -1,0 +1,70 @@
+---
+# Pre (read-only): the pool exists, is fixed-size, and no GPU pod would be killed.
+- name: Read the machine pool
+  ansible.builtin.command:
+    cmd: rosa describe machinepool {{ gpu_pool_name }} --cluster={{ rosa_cluster_name }} -o json
+  register: _pre_pool
+  changed_when: false
+  failed_when: false
+
+- name: Assert the machine pool exists
+  ansible.builtin.assert:
+    that:
+      - _pre_pool.rc == 0
+      - (_pre_pool.stdout | from_json).kind == 'NodePool'
+    fail_msg: >-
+      Machine pool {{ gpu_pool_name }} not found on {{ rosa_cluster_name }}.
+      Create it first: playbooks/step-gpu-machinepool.yml with gpu_pool_autoscaling=false.
+
+- name: Read the pool's nodes
+  kubernetes.core.k8s_info:
+    kind: Node
+    label_selectors: ["{{ gpu_pool_node_label }}"]
+  register: _pre_nodes
+
+- name: Read the pods on the pool's nodes
+  kubernetes.core.k8s_info:
+    kind: Pod
+    field_selectors: ["spec.nodeName={{ item.metadata.name }}"]
+  register: _pre_pods
+  loop: "{{ _pre_nodes.resources }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: Collect the pods that hold a GPU
+  ansible.builtin.set_fact:
+    _pool: "{{ _pre_pool.stdout | from_json }}"
+    _busy_pods: >-
+      {%- set out = [] -%}
+      {%- for r in _pre_pods.results | default([]) -%}
+      {%- for p in r.resources -%}
+      {%- if p.status.phase in ['Pending', 'Running'] -%}
+      {%- for c in p.spec.containers if ((c.resources | default({})).requests | default({}))['nvidia.com/gpu'] is defined -%}
+      {%- if loop.first -%}{%- set _ = out.append(p.metadata.namespace ~ '/' ~ p.metadata.name) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Decide
+  ansible.builtin.include_tasks: _decide.yml
+
+- name: Assert the request can be carried out
+  ansible.builtin.assert:
+    that: _pool_scale_action in ['none', 'scale']
+    fail_msg: >-
+      {{ {'refuse_target': 'gpu_pool_replicas must be a non-negative integer (got ' ~ gpu_pool_replicas ~ ').',
+          'refuse_autoscaling': 'Pool ' ~ gpu_pool_name ~ ' autoscales; this role resizes fixed-size pools only.',
+          'refuse_busy': 'Pool ' ~ gpu_pool_name ~ ' still runs GPU pods: ' ~ (_busy_pods | join(', '))
+                         ~ '. Wait for them, or set gpu_pool_scale_force=true to kill them.'}[_pool_scale_action] }}
+
+- name: Determine if deploy is needed
+  ansible.builtin.set_fact:
+    _deploy_needed: "{{ _pool_scale_action == 'scale' }}"
+
+- name: "gpu_pool_scale preconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      Pool {{ gpu_pool_name }}: {{ _pool.replicas | default(0) }} -> {{ gpu_pool_replicas }} replica(s)
+      ({{ 'no change' if not _deploy_needed else 'resize' }}).

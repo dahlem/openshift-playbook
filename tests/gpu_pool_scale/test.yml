@@ -1,0 +1,24 @@
+---
+# Offline test of the gpu_pool_scale decision: no cluster is contacted.
+#
+#   cd tests/gpu_pool_scale && ansible-playbook test.yml
+
+- name: gpu_pool_scale decision, offline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Evaluate each case
+      ansible.builtin.include_tasks: _case.yml
+      loop:
+        - {label: up from zero, replicas: 0, auto: null, target: 1, busy: [], force: false, expect: scale}
+        - {label: already there, replicas: 1, auto: null, target: 1, busy: [], force: false, expect: none}
+        - {label: down while idle, replicas: 1, auto: null, target: 0, busy: [], force: false, expect: scale}
+        - {label: down while busy, replicas: 1, auto: null, target: 0, busy: [ns/job-x], force: false, expect: refuse_busy}
+        - {label: "down while busy, forced", replicas: 1, auto: null, target: 0, busy: [ns/job-x], force: true, expect: scale}
+        - {label: up while busy, replicas: 1, auto: null, target: 2, busy: [ns/job-x], force: false, expect: scale}
+        - {label: autoscaling pool, replicas: 1, auto: {min_replica: 1, max_replica: 2}, target: 0, busy: [], force: false, expect: refuse_autoscaling}
+        - {label: bad target, replicas: 1, auto: null, target: "-1", busy: [], force: false, expect: refuse_target}
+      loop_control:
+        loop_var: _case
+        label: "{{ _case.label }}"

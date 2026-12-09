@@ -1,0 +1,19 @@
+---
+# Pure decision, no cluster calls.  Inputs: _pool (rosa describe machinepool -o json),
+# gpu_pool_replicas, gpu_pool_scale_force, _busy_pods (names of GPU pods on the pool's nodes).
+# Output: _pool_scale_action in none | scale | refuse_autoscaling | refuse_busy | refuse_target.
+- name: Decide what to do with the pool
+  ansible.builtin.set_fact:
+    _pool_scale_action: >-
+      {%- set target = gpu_pool_replicas | int(-1) -%}
+      {%- set current = _pool.replicas | default(0) | int -%}
+      {%- if (gpu_pool_replicas | string) is not match('^[0-9]+$') -%}refuse_target
+      {%- elif _pool.autoscaling -%}refuse_autoscaling
+      {%- elif target == current -%}none
+      {%- elif target < current and (_busy_pods | length > 0) and not (gpu_pool_scale_force | bool) -%}refuse_busy
+      {%- else -%}scale
+      {%- endif -%}
+
+- name: Normalise the decision
+  ansible.builtin.set_fact:
+    _pool_scale_action: "{{ _pool_scale_action | trim }}"

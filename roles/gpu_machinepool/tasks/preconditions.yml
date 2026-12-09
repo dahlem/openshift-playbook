@@ -1,5 +1,7 @@
 ---
-# Pre: cluster ready, oc logged in, GPU instance type available
+# Pre: cluster ready, oc logged in, GPU instance type available.
+# Nodes are expected at rest for a fixed pool with replicas > 0 or an autoscaling pool with min > 0;
+# a fixed pool created with gpu_pool_replicas=0 has none until it is resized (gpu_pool_scale).
 
 - name: Load version constraints
   ansible.builtin.include_vars:
@@ -14,8 +16,8 @@
 - name: Determine if nodes are expected at rest
   ansible.builtin.set_fact:
     _expect_nodes: >-
-      {{ not (gpu_pool_autoscaling | default(true) | bool)
-         or (gpu_pool_min_replicas | default(0) | int) > 0 }}
+      {{ ((not (gpu_pool_autoscaling | default(true) | bool)) and (gpu_pool_replicas | default(1) | int) > 0)
+         or ((gpu_pool_autoscaling | default(true) | bool) and (gpu_pool_min_replicas | default(0) | int) > 0) }}
 
 - name: Verify cluster is ready
   ansible.builtin.command:

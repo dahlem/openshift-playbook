@@ -1,0 +1,14 @@
+---
+# Resize a fixed-size machine pool for batch work: up before a run, down to zero after it.
+# The pool must exist (gpu_machinepool) and must not autoscale.
+gpu_pool_name: gpu
+# Target node count (0 = no node, no cost).
+gpu_pool_replicas: 1
+# Label that marks the pool's nodes.  ROSA HCP sets it on every node of a pool.
+gpu_pool_node_label: "hypershift.openshift.io/nodePool={{ rosa_cluster_name }}-{{ gpu_pool_name }}"
+# Scaling down is refused while a pod that requests a GPU is Pending or Running on the
+# pool's nodes, unless this is set (the pod would be killed).
+gpu_pool_scale_force: false
+# How long to wait for ROSA and the nodes, and for the GPU stack on a new node.
+gpu_pool_scale_retries: 80
+gpu_pool_scale_delay: 15

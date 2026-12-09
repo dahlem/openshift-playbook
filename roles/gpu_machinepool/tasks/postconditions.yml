@@ -1,7 +1,7 @@
 ---
 # Post: machine pool exists in ROSA with correct config.
 # When nodes are expected (fixed replicas or min > 0): EC2 + node Ready checks.
-# When autoscaling with min=0: pool existence and config are sufficient.
+# When no nodes are expected (autoscaling min=0, or fixed replicas=0): pool existence and config are sufficient.
 
 - name: Verify machine pool exists in ROSA
   ansible.builtin.command:
@@ -88,7 +88,7 @@
 - name: "gpu_machinepool postconditions: PASSED (autoscaling idle)"
   ansible.builtin.debug:
     msg: >-
-      GPU pool {{ gpu_pool_name }}: autoscaling {{ gpu_pool_min_replicas }}-{{ gpu_pool_max_replicas }},
+      GPU pool {{ gpu_pool_name }}:
+      {{ ('autoscaling ' ~ gpu_pool_min_replicas ~ '-' ~ gpu_pool_max_replicas) if (gpu_pool_autoscaling | default(true) | bool) else 'fixed, 0 replicas' }},
       {{ _pool.status.current_replicas | default(0) }} replica(s) currently running.
-      Nodes scale up when workloads request GPUs.
   when: not (_expect_nodes | bool)

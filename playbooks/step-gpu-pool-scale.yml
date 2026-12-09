@@ -1,0 +1,12 @@
+---
+# Step: resize a fixed-size GPU machine pool (batch work: up before a run, 0 after)
+#
+# Usage:
+#   ansible-playbook playbooks/step-gpu-pool-scale.yml -e gpu_pool_name=my-pool -e gpu_pool_replicas=1
+#   ansible-playbook playbooks/step-gpu-pool-scale.yml -e gpu_pool_name=my-pool -e gpu_pool_replicas=0
+
+- name: Resize a GPU machine pool
+  hosts: localhost
+  roles:
+    - role: login
+    - role: gpu_pool_scale
