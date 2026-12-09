@@ -2,7 +2,10 @@
 - name: "Evaluate: {{ _case.label }}"
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/gpu_pool_scale/tasks/_decide.yml"
   vars:
-    _pool: {kind: NodePool, replicas: "{{ _case.replicas }}", autoscaling: "{{ _case.auto }}"}
+    _pool: >-
+      {{ {'kind': 'NodePool', 'replicas': _case.replicas}
+         if (_case.auto == 'ABSENT') else
+         {'kind': 'NodePool', 'replicas': _case.replicas, 'autoscaling': _case.auto} }}
     gpu_pool_replicas: "{{ _case.target }}"
     gpu_pool_scale_force: "{{ _case.force }}"
     _busy_pods: "{{ _case.busy }}"

@@ -18,6 +18,7 @@
         - {label: "down while busy, forced", replicas: 1, auto: null, target: 0, busy: [ns/job-x], force: true, expect: scale}
         - {label: up while busy, replicas: 1, auto: null, target: 2, busy: [ns/job-x], force: false, expect: scale}
         - {label: autoscaling pool, replicas: 1, auto: {min_replica: 1, max_replica: 2}, target: 0, busy: [], force: false, expect: refuse_autoscaling}
+        - {label: no autoscaling key (as rosa prints a fixed pool), replicas: 0, auto: ABSENT, target: 1, busy: [], force: false, expect: scale}
         - {label: bad target, replicas: 1, auto: null, target: "-1", busy: [], force: false, expect: refuse_target}
       loop_control:
         loop_var: _case
