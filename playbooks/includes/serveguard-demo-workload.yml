@@ -88,6 +88,9 @@
       ansible.builtin.include_role:
         name: serveguard_checks
         tasks_from: stories_banner
+      vars:
+        # set when a story step failed before every story was judged
+        _sg_stories_stopped_at: "{{ ansible_failed_task.name | default('') }}"
       when: serveguard_stories_result is defined
 
 - name: The admitted service survived the stories with the same adapter digest

@@ -409,6 +409,20 @@
           - _sg_banner | select('search', 'WARNING') | list | length == 0
         fail_msg: "{{ _sg_banner | to_json }}"
 
+    - name: Banner when a story step failed before every story was judged
+      ansible.builtin.include_role: { name: serveguard_checks, tasks_from: stories_banner }
+      vars:
+        serveguard_stories_result: [{ story: query, expected: served, verdict: served, reason: "", as_expected: true }]
+        _sg_workload: { attestation_uri_base: "https://github.com/dahlem/serveguard/attestation" }
+        _sg_stories_stopped_at: story-after-admission-prepare ended as expected (Complete)
+
+    - name: The banner says incomplete, not all as expected (ddahlem-compute)
+      ansible.builtin.assert:
+        that:
+          - "_sg_banner | select('search', 'INCOMPLETE: the stories stopped at') | list | length == 1"
+          - "_sg_banner | select('search', 'all stories as expected') | list | length == 0"
+        fail_msg: "{{ _sg_banner | to_json }}"
+
     - name: A URI base under .invalid still warns
       ansible.builtin.include_role: { name: serveguard_checks, tasks_from: stories_banner }
       vars:
