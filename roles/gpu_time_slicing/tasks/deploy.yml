@@ -11,11 +11,15 @@
         labels:
           app.kubernetes.io/managed-by: openshift-playbook
       data: "{{ {gpu_time_slicing_config_key: _ts_config | to_nice_yaml} }}"
+  register: _ts_cm
   vars:
-    _ts_config:
+    # The device plugin refuses replicas < 2 (and then advertises no GPU at all), so
+    # "off" is a configuration without a sharing block, not replicas: 1.
+    _ts_base:
       version: v1
       flags:
         migStrategy: none
+    _ts_sharing:
       sharing:
         timeSlicing:
           renameByDefault: false
@@ -23,6 +27,9 @@
           resources:
             - name: nvidia.com/gpu
               replicas: "{{ gpu_time_slicing_replicas | int }}"
+    _ts_config: >-
+      {{ _ts_base if (gpu_time_slicing_replicas | int) == 1
+         else _ts_base | combine(_ts_sharing) }}
 
 - name: Point the device plugin at the configuration
   kubernetes.core.k8s:
@@ -36,3 +43,14 @@
           config:
             name: "{{ gpu_time_slicing_configmap }}"
             default: "{{ gpu_time_slicing_config_key }}"
+
+# The plugin does not reliably reload a changed ConfigMap; restart it and feature
+# discovery (their DaemonSets recreate the pods) so the node labels follow.
+- name: Restart the device plugin and feature discovery
+  kubernetes.core.k8s:
+    state: absent
+    kind: Pod
+    namespace: "{{ gpu_operator_namespace }}"
+    label_selectors:
+      - "app in (nvidia-device-plugin-daemonset, gpu-feature-discovery)"
+  when: _ts_cm is changed
