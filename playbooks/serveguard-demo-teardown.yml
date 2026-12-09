@@ -5,6 +5,10 @@
 #   ansible-playbook playbooks/serveguard-demo-teardown.yml -e @scenarios/serveguard/cpu.yml --ask-vault-pass
 #   ... -e teardown_platform=false     # keep RHOAI/cert-manager and the serving pool; demo only
 #   ... -e teardown_cluster=true       # also delete the ROSA cluster
+#
+# On a shared platform (serveguard_platform_shared: true, set by the workload file of
+# serveguard-demo-existing-platform.yml) only the workload is removed: the platform and
+# the cluster are not ours, and asking to remove them is refused.
 
 - name: Tear down ServeGuard demo
   hosts: localhost
@@ -13,6 +17,17 @@
       ansible.builtin.assert:
         that: serveguard_pool_name is defined and ai_platform_mode == 'standard'
         fail_msg: "Pass the scenario you deployed: -e @scenarios/serveguard/cpu.yml (or gpu.yml)."
+
+    - name: On a shared platform, remove only the workload
+      ansible.builtin.assert:
+        that:
+          - not (teardown_platform | default(false) | bool)
+          - not (teardown_cluster | default(false) | bool)
+        fail_msg: >-
+          serveguard_platform_shared is true: the operators, DSC, GPU stack, pool and cluster
+          belong to the shared cluster. Only the workload is removed; drop teardown_platform /
+          teardown_cluster.
+      when: serveguard_platform_shared | default(false) | bool
   roles:
     - role: login
   tasks:
@@ -87,7 +102,9 @@
           | map(attribute='item') | join(', ') }}. Re-run the teardown; the platform was not touched.
 
     - name: Remove the platform and the serving pool
-      when: teardown_platform | default(true) | bool
+      when:
+        - not (serveguard_platform_shared | default(false) | bool)
+        - teardown_platform | default(true) | bool
       block:
         - name: Remove AI platform
           ansible.builtin.include_role:
@@ -129,4 +146,6 @@
       ansible.builtin.include_role:
         name: rosa_cluster
         tasks_from: teardown
-      when: teardown_cluster | default(false) | bool
+      when:
+        - not (serveguard_platform_shared | default(false) | bool)
+        - teardown_cluster | default(false) | bool

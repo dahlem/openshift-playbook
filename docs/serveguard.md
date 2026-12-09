@@ -345,6 +345,39 @@ account resources afterwards, delete the network stack (`rosa create network`
 printed its CloudFormation stack name), the OIDC config (`rosa delete oidc-config`)
 and the account roles (`rosa delete account-roles --mode auto`).
 
+## On a shared cluster whose platform is not yours
+
+`playbooks/serveguard-demo-existing-platform.yml` runs only the workload, on a cluster
+whose OpenShift version, operators and DSC belong to someone else. It never creates or
+changes a cluster, pool, operator, DSC, GPU stack, Kyverno or RHTAS:
+
+- **Platform, read-only** (`pre_existing_platform`): `oc` talks to `login_cluster_api_url`;
+  exactly one DSC, `Ready`, with `kserve` `Managed`; RHOAI and cert-manager CSVs
+  `Succeeded`. Other DSC components, the OpenShift version and the RHOAI channel are
+  reported as *left as is*, not judged.
+- **Own pool**: the predictor, every Job and loader Pod carry `serveguard_node_selector`
+  and `serveguard_tolerations` (collection >= the placement change); the image builds carry
+  `serveguard_build_node_selector`. The check requires a Ready node of the pool (with a GPU
+  for `nvidia`), and capacity is computed on that pool only; the build on the worker pool.
+  Create the pool tainted with `step-gpu-machinepool.yml` and scale it with
+  `step-gpu-pool-scale.yml` (see `docs/batch-workload.md`, *A GPU pool of one's own*).
+- **Namespaces and quota**: `serveguard_namespace_quotas` (`{namespace: hard}`) creates the
+  four trust-domain namespaces with a `ResourceQuota` before the workload.
+- **Supply chain**: keypair + VAP only. The `ValidatingAdmissionPolicy` and its binding are
+  cluster-scoped but select only the demo's namespace; the collection's teardown removes them.
+- **Teardown**: with `serveguard_platform_shared: true`, `serveguard-demo-teardown.yml`
+  removes only the workload and refuses `teardown_platform` / `teardown_cluster`.
+
+```bash
+W=<workload dir with common.yml>
+ansible-playbook playbooks/serveguard-demo-existing-platform.yml -i <inventory> \
+  -e @scenarios/serveguard/gpu.yml -e @$W/common.yml -e serveguard_existing_platform_preflight_only=true
+ansible-playbook playbooks/serveguard-demo-existing-platform.yml -i <inventory> \
+  -e @scenarios/serveguard/gpu.yml -e @$W/common.yml
+ansible-playbook playbooks/serveguard-demo-teardown.yml -i <inventory> \
+  -e @scenarios/serveguard/gpu.yml -e @$W/common.yml
+```
+
 ## Safety: preconditions, postconditions and skips
 
 Every platform step is guarded by `roles/serveguard_checks`. The workload steps

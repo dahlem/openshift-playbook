@@ -1,0 +1,14 @@
+---
+- name: "pre existing platform: read state"
+  ansible.builtin.include_tasks: _gather_existing_platform.yml
+  when: serveguard_checks_fixtures is not defined
+
+# Offline tests (tests/serveguard) supply the gathered state instead.
+- name: "pre existing platform: state from fixtures"
+  ansible.builtin.set_fact:
+    _sg_raw_existing_platform: "{{ serveguard_checks_fixtures.existing_platform }}"
+    _sg_cluster_reachable: "{{ serveguard_checks_fixtures.existing_platform.cluster_reachable | bool }}"
+  when: serveguard_checks_fixtures is defined
+
+- name: "pre existing platform: decide"
+  ansible.builtin.include_tasks: _evaluate_existing_platform.yml

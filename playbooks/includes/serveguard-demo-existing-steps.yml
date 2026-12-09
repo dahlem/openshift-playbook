@@ -1,0 +1,70 @@
+---
+# The ServeGuard workload on a shared cluster whose platform is accepted as it is
+# (serveguard-demo-existing-platform.yml). No cluster, pool, operator, DSC, Kyverno or
+# RHTAS step runs: the platform is checked read-only, then the collection runs the
+# workload in its own namespaces, pinned to the demo's own pool.
+
+- name: Check local tools
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_local }
+
+- name: Read the workload requests from the serveguard collection
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_workload }
+
+- name: Check the approved SRS file (local, never downloaded)
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_srs }
+
+- name: Check the existing platform and the own pool (read-only)
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_existing_platform }
+
+- name: Check the signing mode and enforcer (ADR-0001)
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_signing }
+
+- name: Check the receiver composition certificate and the pinned trust anchor
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_receiver }
+
+- name: Check the internal image registry (and Quay, if configured)
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_registry }
+
+- name: Check storage
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_storage }
+
+- name: Check capacity on the own pool (and the build's worker pool)
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_capacity }
+
+# A shared cluster gives each workload its namespaces and a quota. The collection creates
+# its namespaces itself (state: present, so these merge); the quota caps what the demo can
+# take even if a pod lost its placement. serveguard_namespace_quotas: {namespace: hard}.
+- name: Create the demo's namespaces with their quotas
+  when:
+    - not (serveguard_existing_platform_preflight_only | default(false) | bool)
+    - serveguard_namespace_quotas | default({}) | length > 0
+  block:
+    - name: Namespaces
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ item.key }}"
+            labels: { app.kubernetes.io/part-of: serveguard-demo }
+      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop_control: { label: "{{ item.key }}" }
+
+    - name: Quotas
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ResourceQuota
+          metadata: { name: serveguard-quota, namespace: "{{ item.key }}" }
+          spec: { hard: "{{ item.value }}" }
+      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop_control: { label: "{{ item.key }}: {{ item.value }}" }
+
+- name: Run the ServeGuard workload (serveguard.openshift_ai)
+  ansible.builtin.include_tasks: serveguard-demo-workload.yml
+  when: not (serveguard_existing_platform_preflight_only | default(false) | bool)
+
+- name: Summary of all checks
+  ansible.builtin.include_role: { name: serveguard_checks, tasks_from: report }

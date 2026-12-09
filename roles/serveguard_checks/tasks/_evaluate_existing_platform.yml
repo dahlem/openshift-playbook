@@ -1,0 +1,13 @@
+---
+# A shared cluster's platform, accepted as it is (see sg_eval_existing_platform).
+- name: Evaluate the existing platform
+  ansible.builtin.set_fact:
+    _sg_result: >-
+      {{ _sg_raw_existing_platform | sg_eval_existing_platform({
+           'api_url': login_cluster_api_url | default(''),
+           'accelerator': serveguard_accelerator,
+           'node_selector': serveguard_node_selector | default({}),
+           'tolerations': serveguard_tolerations | default([]) }) }}
+
+- name: Record existing-platform checks
+  ansible.builtin.include_tasks: _record.yml

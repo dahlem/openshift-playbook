@@ -1233,9 +1233,30 @@ def sg_workload_demands(w: dict[str, Any], accelerator: str, min_ephemeral: str)
     return out
 
 
-def sg_node_free(nodes: list[dict[str, Any]], pods: list[dict[str, Any]], exclude_namespaces: list[str] | None = None) -> list[dict[str, Any]]:
+def _tolerated(taint: dict[str, Any], tolerations: list[dict[str, Any]]) -> bool:
+    """Whether one of ``tolerations`` tolerates ``taint`` (Kubernetes matching rules)."""
+    for t in tolerations or []:
+        if t.get("effect") and t.get("effect") != taint.get("effect"):
+            continue
+        if t.get("operator", "Equal") == "Exists":
+            if not t.get("key") or t.get("key") == taint.get("key"):
+                return True
+        elif t.get("key") == taint.get("key") and (t.get("value") or "") == (taint.get("value") or ""):
+            return True
+    return False
+
+
+def _selected(node: dict[str, Any], selector: dict[str, str] | None) -> bool:
+    labels = (node.get("metadata") or {}).get("labels") or {}
+    return all(labels.get(k) == v for k, v in (selector or {}).items())
+
+
+def sg_node_free(nodes: list[dict[str, Any]], pods: list[dict[str, Any]], exclude_namespaces: list[str] | None = None,
+                 node_selector: dict[str, str] | None = None,
+                 tolerations: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Free requests per node. Pods in exclude_namespaces are ignored (the demo's own pods,
-    which a redeploy replaces)."""
+    which a redeploy replaces). With a node selector, only matching nodes are schedulable;
+    taints the tolerations cover do not block (the demo's own tainted pool)."""
     exclude = set(exclude_namespaces or [])
     used: dict[str, dict[str, int]] = {}
     for pod in pods or []:
@@ -1254,12 +1275,14 @@ def sg_node_free(nodes: list[dict[str, Any]], pods: list[dict[str, Any]], exclud
         blocking_taints = [
             t for t in (n.get("spec") or {}).get("taints") or []
             if t.get("effect") in ("NoSchedule", "NoExecute") and t.get("key") not in _NOT_READY_TAINTS
+            and not _tolerated(t, tolerations or [])
         ]
         u = used.get(name, {"cpu": 0, "memory": 0, "gpu": 0})
         out.append({
             "name": name,
             "instance_type": ((n.get("metadata") or {}).get("labels") or {}).get("node.kubernetes.io/instance-type"),
-            "schedulable": _ready(n) and not (n.get("spec") or {}).get("unschedulable") and not blocking_taints,
+            "schedulable": _ready(n) and not (n.get("spec") or {}).get("unschedulable") and not blocking_taints
+                           and _selected(n, node_selector),
             "taints": [f"{t.get('key')}:{t.get('effect')}" for t in blocking_taints],
             "free_cpu": k8s_cpu(alloc.get("cpu")) - u["cpu"],
             "free_memory": k8s_bytes(alloc.get("memory")) - u["memory"],
@@ -1272,18 +1295,30 @@ def sg_node_free(nodes: list[dict[str, Any]], pods: list[dict[str, Any]], exclud
 def sg_eval_capacity(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]:
     """raw: cluster_reachable, nodes [Node], pods [Pod].
     req: namespace, demands [{name, cpu, memory, gpu, min_ephemeral}], pool_pending (the serving
-    pool has no Ready node yet, so a shortfall is reported as n/a instead of fail)."""
+    pool has no Ready node yet, so a shortfall is reported as n/a instead of fail);
+    optional node_selector / tolerations (where the predictor and Jobs are pinned) and
+    build_node_selector (where the image build is pinned)."""
     step = "capacity"
     if not raw.get("cluster_reachable"):
         return {"rows": [_row(step, "allocatable", "n/a", "cluster not reachable yet (see the quota plan check)")], "action": "none"}
-    free = sg_node_free(raw.get("nodes") or [], raw.get("pods") or [], req.get("namespaces") or [req.get("namespace")])
+    excluded = req.get("namespaces") or [req.get("namespace")]
+    placed = bool(req.get("node_selector") or req.get("tolerations"))
+    free = sg_node_free(raw.get("nodes") or [], raw.get("pods") or [], excluded,
+                        req.get("node_selector"), req.get("tolerations"))
+    build_free = sg_node_free(raw.get("nodes") or [], raw.get("pods") or [], excluded,
+                              req.get("build_node_selector")) if req.get("build_node_selector") else free
     usable = [n for n in free if n["schedulable"]]
+    where = "selected by the node selector, taints tolerated, Ready" if placed else "untainted, Ready"
     rows = [_row(step, "schedulable nodes", "ok" if usable else "fail",
-                 f"{len(usable)} of {len(free)} (untainted, Ready)" if usable else "no Ready, untainted, schedulable node")]
+                 f"{len(usable)} of {len(free)} ({where})" if usable else f"no schedulable node ({where})")]
     for d in req.get("demands") or []:
+        if d["name"] == "receiver build":
+            candidates = [n for n in build_free if n["schedulable"]]
+        else:
+            candidates = usable
         cpu, mem, gpu = k8s_cpu(d.get("cpu")), k8s_bytes(d.get("memory")), int(d.get("gpu") or 0)
         eph = k8s_bytes(d.get("min_ephemeral"))
-        fits = [n for n in usable
+        fits = [n for n in candidates
                 if n["free_cpu"] >= cpu and n["free_memory"] >= mem and n["free_gpu"] >= gpu and n["ephemeral"] >= eph]
         want = f"{_cores(cpu)} CPU / {_gib(mem)}" + (f" / {gpu} GPU" if gpu else "") + (f" / {_gib(eph)} ephemeral" if eph else "")
         if fits:
@@ -1291,7 +1326,7 @@ def sg_eval_capacity(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]
             rows.append(_row(step, d["name"], "ok",
                              f"{want} fits on {best['name']} (free {_cores(best['free_cpu'])} CPU / {_gib(best['free_memory'])})"))
         else:
-            top = max(usable, key=lambda n: (n["free_gpu"] >= gpu, n["free_cpu"], n["free_memory"]), default=None)
+            top = max(candidates, key=lambda n: (n["free_gpu"] >= gpu, n["free_cpu"], n["free_memory"]), default=None)
             most = (f"; most free: {top['name']} {_cores(top['free_cpu'])} CPU / {_gib(top['free_memory'])}"
                     + (f" / {top['free_gpu']} GPU" if gpu else "") + f" / {_gib(top['ephemeral'])} ephemeral") if top else ""
             if req.get("pool_pending"):
@@ -1299,6 +1334,59 @@ def sg_eval_capacity(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]
                                  f"no node has {want} free yet; the serving pool is still to be created (see the quota plan check)"))
             else:
                 rows.append(_row(step, d["name"], "fail", f"no schedulable node has {want} free{most}"))
+    return {"rows": rows, "action": "none"}
+
+
+def sg_eval_existing_platform(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]:
+    """Accept a shared cluster's platform as it is: read-only, never changes it.
+
+    raw: cluster_reachable, server (``oc whoami --show-server``), dscs [DSC], csvs [CSV],
+    nodes [Node]. req: api_url, accelerator, node_selector, tolerations.
+    The demo needs KServe Managed in a Ready DSC, Succeeded RHOAI and cert-manager CSVs,
+    and (with a node selector) a Ready node of its own pool, with a GPU for nvidia. Other
+    DSC components, versions and channels are reported, not judged: they are not ours."""
+    step = "existing platform"
+    if not raw.get("cluster_reachable"):
+        return {"rows": [_row(step, "cluster", "fail", "oc is not logged in")], "action": "none"}
+    rows = []
+    server, want = (raw.get("server") or "").strip(), (req.get("api_url") or "").strip()
+    rows.append(_row(step, "cluster", "ok" if not want or server.rstrip("/") == want.rstrip("/") else "fail",
+                     f"oc talks to {server}" + ("" if not want or server.rstrip("/") == want.rstrip("/") else f", not {want}")))
+    dscs = raw.get("dscs") or []
+    if len(dscs) != 1:
+        rows.append(_row(step, "DataScienceCluster", "fail", f"{len(dscs)} DataScienceClusters; exactly one expected"))
+    else:
+        dsc = dscs[0]
+        comps = (dsc.get("spec") or {}).get("components") or {}
+        kserve = (comps.get("kserve") or {}).get("managementState")
+        phase = (dsc.get("status") or {}).get("phase")
+        conditions = {c.get("type"): c.get("status") for c in (dsc.get("status") or {}).get("conditions") or []}
+        ready = phase == "Ready" or conditions.get("Ready") == "True"
+        managed = sorted(k for k, v in comps.items() if isinstance(v, dict) and v.get("managementState") == "Managed")
+        status = "ok" if ready and kserve == "Managed" else "fail"
+        rows.append(_row(step, "DataScienceCluster", status,
+                         f"{dsc['metadata']['name']}: {'Ready' if ready else 'not Ready'}, kserve {kserve or 'absent'}; "
+                         f"Managed: {', '.join(managed) or 'none'} (left as is)"))
+    for label, prefix in (("RHOAI operator", "rhods-operator."), ("cert-manager operator", "cert-manager-operator.")):
+        found = [c for c in raw.get("csvs") or [] if (c.get("metadata") or {}).get("name", "").startswith(prefix)]
+        ok = [c for c in found if (c.get("status") or {}).get("phase") == "Succeeded"]
+        rows.append(_row(step, label, "ok" if ok else "fail",
+                         f"{ok[0]['metadata']['name']} Succeeded (version and channel left as is)" if ok
+                         else (f"{found[0]['metadata']['name']} {(found[0].get('status') or {}).get('phase')}" if found
+                               else "no CSV installed")))
+    selector = req.get("node_selector") or {}
+    if selector:
+        free = sg_node_free(raw.get("nodes") or [], [], [], selector, req.get("tolerations") or [])
+        pool = [n for n in free if n["schedulable"]]
+        sel = ", ".join(f"{k}={v}" for k, v in selector.items())
+        rows.append(_row(step, "own pool", "ok" if pool else "fail",
+                         f"{len(pool)} Ready node(s) with {sel}" if pool
+                         else f"no Ready node with {sel} whose taints the demo tolerates; scale the pool to 1 first"))
+        if req.get("accelerator") == "nvidia":
+            gpus = [n for n in pool if n["free_gpu"] >= 1]
+            rows.append(_row(step, "GPU on own pool", "ok" if gpus else "fail",
+                             f"nvidia.com/gpu allocatable on {gpus[0]['name']}" if gpus
+                             else "no node of the pool advertises nvidia.com/gpu (GPU stack not ready on it?)"))
     return {"rows": rows, "action": "none"}
 
 
@@ -1503,5 +1591,6 @@ class FilterModule:
             "sg_eval_registry": sg_eval_registry,
             "sg_eval_storage": sg_eval_storage,
             "sg_eval_capacity": sg_eval_capacity,
+            "sg_eval_existing_platform": sg_eval_existing_platform,
             "sg_eval_workload": sg_eval_workload,
         }

@@ -1,0 +1,40 @@
+---
+# Read-only: what the demo needs from a shared cluster's platform, and the own pool's nodes.
+
+- name: Read the oc session
+  ansible.builtin.command: oc whoami --show-server
+  register: _sg_ep_server
+  changed_when: false
+  failed_when: false
+
+- name: Read DataScienceClusters
+  kubernetes.core.k8s_info:
+    api_version: "datasciencecluster.opendatahub.io/{{ ai_platform_api_versions.standard.dsc | default('v2') }}"
+    kind: DataScienceCluster
+  register: _sg_ep_dscs
+  failed_when: false
+  when: _sg_ep_server.rc == 0
+
+- name: Read ClusterServiceVersions
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+  register: _sg_ep_csvs
+  failed_when: false
+  when: _sg_ep_server.rc == 0
+
+- name: Read nodes
+  kubernetes.core.k8s_info:
+    kind: Node
+  register: _sg_ep_nodes
+  when: _sg_ep_server.rc == 0
+
+- name: Collect existing-platform facts
+  ansible.builtin.set_fact:
+    _sg_cluster_reachable: "{{ _sg_ep_server.rc == 0 }}"
+    _sg_raw_existing_platform:
+      cluster_reachable: "{{ _sg_ep_server.rc == 0 }}"
+      server: "{{ _sg_ep_server.stdout | default('') }}"
+      dscs: "{{ _sg_ep_dscs.resources | default([]) }}"
+      csvs: "{{ _sg_ep_csvs.resources | default([]) }}"
+      nodes: "{{ _sg_ep_nodes.resources | default([]) }}"
