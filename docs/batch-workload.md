@@ -64,6 +64,42 @@ together. It refuses to change the setting while a running pod holds a GPU, and 
 postcondition is that every GPU node advertises its physical count times the replica count.
 Raise `batch_gpu_quota`, and lower each job's `cpu` and `memory`, to use the extra slots.
 
+## A GPU pool of one's own
+
+When several workloads share a cluster, each can get its own fixed-size pool that only its
+jobs may use, and that costs nothing while it has no node:
+
+```bash
+# once: create the pool with no node (fixed size, tainted)
+ansible-playbook playbooks/step-gpu-machinepool.yml -e @workload.yml \
+  -e gpu_pool_name=my-pool -e gpu_instance_type=g6e.2xlarge \
+  -e gpu_pool_autoscaling=false -e gpu_pool_replicas=0 -e gpu_pool_max_replicas=1 \
+  -e gpu_pool_taint=nvidia.com/gpu=my-pool:NoSchedule
+
+# before a run / after it
+ansible-playbook playbooks/step-gpu-pool-scale.yml -e @workload.yml -e gpu_pool_name=my-pool -e gpu_pool_replicas=1
+ansible-playbook playbooks/step-gpu-pool-scale.yml -e @workload.yml -e gpu_pool_name=my-pool -e gpu_pool_replicas=0
+```
+
+- **Why the taint key is `nvidia.com/gpu`.** The GPU operator's daemonsets (driver, device
+  plugin, validator) tolerate that key, so they run on the new node; a pod that only
+  requests `nvidia.com/gpu` does not get a toleration for it, so other workloads stay off.
+- **The workload's jobs** then need the toleration and a selector on the pool's node label
+  (ROSA HCP: `hypershift.openshift.io/nodePool: <cluster>-<pool>`):
+  `batch_job_tolerations: [{key: nvidia.com/gpu, operator: Equal, value: my-pool, effect: NoSchedule}]`
+  and `batch_job_node_selector: {"hypershift.openshift.io/nodePool": "<cluster>-my-pool"}`.
+- **`gpu_pool_scale`** resizes a fixed-size pool only. It refuses to scale down while a pod
+  that requests a GPU is Pending or Running on the pool's nodes (`gpu_pool_scale_force=true`
+  overrides), and its postcondition is that the pool has exactly the asked number of nodes,
+  each Ready and advertising GPUs. Offline test: `cd tests/gpu_pool_scale && ansible-playbook test.yml`.
+- **Time-slicing is cluster-wide**: the new node advertises its cards times the replica count
+  too. On a one-card node, a job that requests every slot has the card to itself.
+- **Builds** run wherever the scheduler puts them; set `batch_image_build_node_selector`
+  (e.g. the worker pool's `hypershift.openshift.io/nodePool` label) to keep them off other
+  workloads' GPU nodes.
+- **`login`** compares the `oc` session with `rosa_cluster_name`; set it to the cluster the
+  session is on, or the role tries other credentials.
+
 ## Things to know
 
 - **ReadWriteOnce storage.** EBS-backed classes mount on one node. Several pods on that node

@@ -26,6 +26,7 @@
           app.kubernetes.io/part-of: batch-workload
       spec:
         runPolicy: Serial
+        nodeSelector: "{{ batch_image_build_node_selector }}"
         source:
           type: Binary
           binary: {}

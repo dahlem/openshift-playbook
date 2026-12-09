@@ -17,6 +17,9 @@ batch_image_context_excludes: [".git", ".venv", "__pycache__", "*.pyc", ".pytest
 # Build pod resources (a namespace quota on cpu and memory rejects pods without them).
 batch_image_build_cpu: "4"
 batch_image_build_memory: 16Gi
+# Where the build pod may run ({} = anywhere).  On a shared cluster, keep builds off
+# other workloads' GPU nodes, e.g. {"hypershift.openshift.io/nodePool": "<cluster>-workers"}.
+batch_image_build_node_selector: {}
 batch_image_build_timeout: 3600
 # false: do not build; only verify that batch_image_ref can be used as given.
 batch_image_build: true

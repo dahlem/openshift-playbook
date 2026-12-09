@@ -1,0 +1,34 @@
+---
+# Post: ROSA reports the target, the pool has exactly that many nodes, and every node is
+# Ready and advertises GPUs (the GPU stack runs on it).
+- name: Wait for ROSA to report the target
+  ansible.builtin.command:
+    cmd: rosa describe machinepool {{ gpu_pool_name }} --cluster={{ rosa_cluster_name }} -o json
+  register: _post_pool
+  changed_when: false
+  until: >-
+    (_post_pool.stdout | from_json).replicas | default(0) | int == gpu_pool_replicas | int
+    and (_post_pool.stdout | from_json).status.current_replicas | default(0) | int == gpu_pool_replicas | int
+  retries: "{{ gpu_pool_scale_retries }}"
+  delay: "{{ gpu_pool_scale_delay }}"
+
+- name: Wait for the pool's nodes
+  kubernetes.core.k8s_info:
+    kind: Node
+    label_selectors: ["{{ gpu_pool_node_label }}"]
+  register: _post_nodes
+  until: >-
+    _post_nodes.resources | length == gpu_pool_replicas | int
+    and (_post_nodes.resources
+         | json_query('[?status.conditions[?type==`Ready` && status==`True`]]') | length) == gpu_pool_replicas | int
+    and (_post_nodes.resources
+         | json_query('[?to_number(status.allocatable.\"nvidia.com/gpu\" || `\"0\"`) > `0`]')
+         | length) == gpu_pool_replicas | int
+  retries: "{{ gpu_pool_scale_retries }}"
+  delay: "{{ gpu_pool_scale_delay }}"
+
+- name: "gpu_pool_scale postconditions: PASSED"
+  ansible.builtin.debug:
+    msg: >-
+      Pool {{ gpu_pool_name }}: {{ gpu_pool_replicas }} node(s), all Ready with GPUs
+      {{- (': ' ~ (_post_nodes.resources | map(attribute='metadata.name') | join(', '))) if (_post_nodes.resources | length > 0) else '' }}.

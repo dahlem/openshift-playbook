@@ -1,0 +1,10 @@
+---
+# rosa returns no structured result for an edit (documented exception); the
+# postconditions are the check.
+- name: Resize the machine pool
+  ansible.builtin.command:
+    cmd: >-
+      rosa edit machinepool {{ gpu_pool_name }}
+      --cluster={{ rosa_cluster_name }}
+      --replicas={{ gpu_pool_replicas | int }}
+  changed_when: true
