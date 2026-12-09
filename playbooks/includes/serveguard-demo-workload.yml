@@ -83,14 +83,20 @@
         tasks_from: assert_supply_chain
       vars:
         _sg_stage: stories
+  # ansible_failed_task exists only in rescue: record where the stories stopped, then fail.
+  rescue:
+    - name: Record the step the stories stopped at
+      ansible.builtin.set_fact:
+        _sg_stories_stopped_at: "{{ ansible_failed_task.name | default('unnamed task') }}"
+
+    - name: The stories stopped before every story was judged
+      ansible.builtin.fail:
+        msg: "stories stopped at {{ _sg_stories_stopped_at }}: {{ ansible_failed_result.msg | default('') }}"
   always:
     - name: Story banner
       ansible.builtin.include_role:
         name: serveguard_checks
         tasks_from: stories_banner
-      vars:
-        # set when a story step failed before every story was judged
-        _sg_stories_stopped_at: "{{ ansible_failed_task.name | default('') }}"
       when: serveguard_stories_result is defined
 
 - name: The admitted service survived the stories with the same adapter digest
