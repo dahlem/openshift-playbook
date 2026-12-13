@@ -14,6 +14,9 @@
                           _sg_workload.verifier_namespace | default('sg-verifier'),
                           _sg_workload.attestation_namespace | default('sg-attestations')],
            'pool_pending': (_sg_pool.action | default('satisfied')) in ['create', 'wait'],
+           'node_selector': serveguard_node_selector | default({}),
+           'tolerations': serveguard_tolerations | default([]),
+           'build_node_selector': serveguard_build_node_selector | default({}),
            'demands': _sg_workload | sg_workload_demands(serveguard_accelerator, serveguard_min_node_ephemeral) }) }}
   when: _sg_workload.predictor_cpu is defined and _sg_workload.predictor_memory is defined
 

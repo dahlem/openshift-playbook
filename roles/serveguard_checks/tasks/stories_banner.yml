@@ -23,8 +23,12 @@
   ansible.builtin.set_fact:
     _sg_banner: >-
       {{ ['', '=' * 60,
-          '  ServeGuard on OpenShift AI: ' ~ ('all stories as expected' if not _sg_story_failures
-                                               else (_sg_story_failures | length | string) ~ ' story(ies) NOT as expected'),
+          '  ServeGuard on OpenShift AI: '
+          ~ ((_sg_story_failures | length | string) ~ ' story(ies) NOT as expected' if _sg_story_failures
+             else ('INCOMPLETE: the stories stopped at "' ~ _sg_stories_stopped_at ~ '"; the '
+                   ~ (serveguard_stories_result | length | string) ~ ' judged are as expected')
+                  if (_sg_stories_stopped_at | default('')) | length > 0
+             else 'all stories as expected'),
           '=' * 60, '']
          + (serveguard_stories_result | map('sg_story_lines') | flatten)
          + ([''] + ['  adapter:      ' ~ serveguard_adapter_ref] if serveguard_adapter_ref is defined else [])

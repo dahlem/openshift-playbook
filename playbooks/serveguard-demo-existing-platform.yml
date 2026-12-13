@@ -1,0 +1,44 @@
+---
+# ServeGuard on a shared cluster whose platform (OpenShift, operators, DSC) is not ours to
+# change: checks it read-only, then runs the serveguard.openshift_ai workload in its own
+# namespaces, with every predictor and Job pinned to the demo's own (tainted) pool and the
+# image builds on the worker pool. Creates no cluster, pool, operator, DSC, Kyverno or RHTAS.
+#
+# The pool is managed separately (step-gpu-machinepool.yml / step-gpu-pool-scale.yml) and
+# must have a Ready node. Supply-chain mode keypair + VAP only (keyless and Kyverno install
+# operators). The VAP and its binding are cluster-scoped but select only the demo's namespace.
+#
+# Usage (a workload file sets the cluster, the pool's placement and the SRS):
+#   ansible-playbook playbooks/serveguard-demo-existing-platform.yml \
+#     -e @scenarios/serveguard/gpu.yml -e @<workload>/common.yml
+#   ... -e serveguard_existing_platform_preflight_only=true   # checks only
+
+- name: ServeGuard demo on an existing, shared platform
+  hosts: localhost
+  vars:
+    serveguard_checks_mode: enforce
+  tasks:
+    - name: Require a serveguard scenario and a pinned placement
+      ansible.builtin.assert:
+        that:
+          - serveguard_pool_name is defined
+          - serveguard_node_selector | default({}) | length > 0
+          - serveguard_tolerations | default([]) | length > 0
+          - (serveguard_signing_mode | default('keypair')) == 'keypair'
+          - (serveguard_enforcer | default('vap')) == 'vap'
+        fail_msg: >-
+          Pass a scenario (-e @scenarios/serveguard/cpu.yml or gpu.yml, optionally receiver.yml)
+          and a workload file that sets serveguard_node_selector and serveguard_tolerations.
+          keyless.yml and keyless-kyverno.yml install operators and are not supported here.
+
+    - name: Load version constraints
+      ansible.builtin.include_vars:
+        file: "{{ versions_file }}"
+        name: versions
+
+    - name: Log in
+      ansible.builtin.include_role:
+        name: login
+
+    - name: Run the ServeGuard steps on the existing platform
+      ansible.builtin.include_tasks: includes/serveguard-demo-existing-steps.yml

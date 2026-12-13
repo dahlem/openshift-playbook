@@ -955,3 +955,96 @@ cases:
     vars: { serveguard_accelerator: nvidia }
     raw: { cluster_reachable: true, nodes: "{{ fx['nodes-gpu'] }}", pods: [] }
     expect: { blocking: false, status: { "predictor (+guard init)": ok }, detail: ["fits on ip-10-0-2-1"] }
+
+  # ---- capacity on a shared cluster: the demo's own tainted pool ------------------------------
+  - name: placement -> the predictor fits only on the own pool, never on another workload's GPU node
+    step: capacity
+    vars:
+      serveguard_accelerator: nvidia
+      serveguard_node_selector: { "hypershift.openshift.io/nodePool": c-serveguard }
+      serveguard_tolerations: [{ key: nvidia.com/gpu, operator: Equal, value: serveguard, effect: NoSchedule }]
+      serveguard_build_node_selector: { "hypershift.openshift.io/nodePool": c-workers }
+    raw: { cluster_reachable: true, nodes: "{{ fx['nodes-shared-pool'] }}", pods: [] }
+    expect:
+      blocking: false
+      status: { "schedulable nodes": ok, "predictor (+guard init)": ok, "receiver build": ok, "publisher prove Job": ok }
+      detail: ["1 of 4 (selected by the node selector", "fits on sg-1", "fits on w-1"]
+
+  - name: placement, pool scaled to 0 -> no schedulable node, fail
+    step: capacity
+    vars:
+      serveguard_accelerator: nvidia
+      serveguard_node_selector: { "hypershift.openshift.io/nodePool": c-serveguard }
+      serveguard_tolerations: [{ key: nvidia.com/gpu, operator: Equal, value: serveguard, effect: NoSchedule }]
+    raw: { cluster_reachable: true, nodes: "{{ fx['nodes-shared-pool-empty'] }}", pods: [] }
+    expect: { blocking: true, status: { "schedulable nodes": fail, "predictor (+guard init)": fail } }
+
+  - name: placement with another pool's toleration -> the own pool's taint still blocks
+    step: capacity
+    vars:
+      serveguard_node_selector: { "hypershift.openshift.io/nodePool": c-serveguard }
+      serveguard_tolerations: [{ key: nvidia.com/gpu, operator: Equal, value: gauge-ledger, effect: NoSchedule }]
+    raw: { cluster_reachable: true, nodes: "{{ fx['nodes-shared-pool'] }}", pods: [] }
+    expect: { blocking: true, status: { "schedulable nodes": fail } }
+
+  # ---- existing platform (shared cluster, accepted as is, read-only) ---------------------------
+  - name: existing platform with extra DSC components and an EA RHOAI -> ok, reported as left as is
+    step: existing_platform
+    vars:
+      serveguard_accelerator: nvidia
+      login_cluster_api_url: https://api.c.example:443
+      serveguard_node_selector: { "hypershift.openshift.io/nodePool": c-serveguard }
+      serveguard_tolerations: [{ key: nvidia.com/gpu, operator: Equal, value: serveguard, effect: NoSchedule }]
+    raw:
+      cluster_reachable: true
+      server: https://api.c.example:443
+      dscs: ["{{ fx['dsc-full'] | combine({'status': {'phase': 'Ready'}}, recursive=true) }}"]
+      csvs:
+        - { metadata: { name: rhods-operator.3.6.0-ea.2 }, status: { phase: Succeeded } }
+        - { metadata: { name: cert-manager-operator.v1.21.0 }, status: { phase: Succeeded } }
+      nodes: "{{ fx['nodes-shared-pool'] }}"
+    expect:
+      blocking: false
+      status: { cluster: ok, DataScienceCluster: ok, "RHOAI operator": ok, "cert-manager operator": ok, "own pool": ok, "GPU on own pool": ok }
+      detail: ["(left as is)", "rhods-operator.3.6.0-ea.2 Succeeded"]
+
+  - name: existing platform, oc on another cluster -> fail
+    step: existing_platform
+    vars: { login_cluster_api_url: https://api.c.example:443 }
+    raw:
+      cluster_reachable: true
+      server: https://api.other.example:443
+      dscs: ["{{ fx['dsc-full'] | combine({'status': {'phase': 'Ready'}}, recursive=true) }}"]
+      csvs:
+        - { metadata: { name: rhods-operator.3.6.0 }, status: { phase: Succeeded } }
+        - { metadata: { name: cert-manager-operator.v1.21.0 }, status: { phase: Succeeded } }
+      nodes: []
+    expect: { blocking: true, status: { cluster: fail } }
+
+  - name: existing platform without KServe Managed -> fail, nothing changed
+    step: existing_platform
+    raw:
+      cluster_reachable: true
+      server: https://api.c.example:443
+      dscs: ["{{ fx['dsc-full'] | combine({'spec': {'components': {'kserve': {'managementState': 'Removed'}}}, 'status': {'phase': 'Ready'}}, recursive=true) }}"]
+      csvs:
+        - { metadata: { name: rhods-operator.3.6.0 }, status: { phase: Succeeded } }
+        - { metadata: { name: cert-manager-operator.v1.21.0 }, status: { phase: Succeeded } }
+      nodes: []
+    expect: { blocking: true, status: { DataScienceCluster: fail }, detail: ["kserve Removed"] }
+
+  - name: existing platform, own pool at 0 nodes -> fail with the scale hint
+    step: existing_platform
+    vars:
+      serveguard_accelerator: nvidia
+      serveguard_node_selector: { "hypershift.openshift.io/nodePool": c-serveguard }
+      serveguard_tolerations: [{ key: nvidia.com/gpu, operator: Equal, value: serveguard, effect: NoSchedule }]
+    raw:
+      cluster_reachable: true
+      server: https://api.c.example:443
+      dscs: ["{{ fx['dsc-full'] | combine({'status': {'phase': 'Ready'}}, recursive=true) }}"]
+      csvs:
+        - { metadata: { name: rhods-operator.3.6.0 }, status: { phase: Succeeded } }
+        - { metadata: { name: cert-manager-operator.v1.21.0 }, status: { phase: Succeeded } }
+      nodes: "{{ fx['nodes-shared-pool-empty'] }}"
+    expect: { blocking: true, status: { "own pool": fail, "GPU on own pool": fail }, detail: ["scale the pool to 1 first"] }
