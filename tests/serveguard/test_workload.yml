@@ -409,6 +409,26 @@
           - _sg_banner | select('search', 'WARNING') | list | length == 0
         fail_msg: "{{ _sg_banner | to_json }}"
 
+    - name: Banner groups the stories by persona and names the deciding layer
+      ansible.builtin.include_role: { name: serveguard_checks, tasks_from: stories_banner }
+      vars:
+        serveguard_stories_result:
+          - { story: digest-swap, expected: denied, verdict: denied, reason: "denied by policy", as_expected: true,
+              actor: serving-insider, threat: "point the admitted service at other bytes", layer: API admission policy }
+          - { story: amplified-write, expected: refused, verdict: refused, reason: "B cap", as_expected: true,
+              actor: publisher, threat: "scale the write factor B 64x", layer: consumer guard }
+          - { story: admitted, expected: admitted, verdict: admitted, reason: answered, as_expected: true,
+              actor: end-user, threat: "use the admitted service", layer: serving (vLLM) }
+        _sg_workload: { attestation_uri_base: "https://github.com/dahlem/serveguard/attestation" }
+
+    - name: Personas in the catalog's order, each story under its persona with its layer
+      ansible.builtin.assert:
+        that:
+          - "(_sg_banner | select('match', '^  as ') | list) == ['  as end-user:', '  as publisher:', '  as serving-insider:']"
+          - "_sg_banner | select('match', '^    denied +digest-swap  \\[API admission policy\\]$') | list | length == 1"
+          - "_sg_banner | select('match', '^    refused +amplified-write  \\[consumer guard\\]$') | list | length == 1"
+        fail_msg: "{{ _sg_banner | to_json }}"
+
     - name: Banner when a story step failed before every story was judged
       ansible.builtin.include_role: { name: serveguard_checks, tasks_from: stories_banner }
       vars:

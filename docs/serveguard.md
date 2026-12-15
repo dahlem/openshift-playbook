@@ -264,6 +264,15 @@ Platform steps run as *pre → step → post* (`playbooks/includes/serveguard-de
    8. `serving_consumer` `tasks_from: serve`
    9. `stories`
 
+   Each step acts as its persona (collection 0.4). `trust_anchor` is the platform
+   operator, your `oc` login: it creates the three domains, their RBAC, the admission
+   policies and one `serveguard-operator` account per domain (`edit` in that namespace only),
+   and mints each a short-lived token. Every later call in a domain's namespace uses that
+   domain's token, so the serving-namespace stories are attempted with a real namespace
+   editor's identity, not cluster-admin. The summary groups the stories by persona and names
+   the layer that decided each. To act everywhere as your login, set
+   `serveguard_personas: false`.
+
    The three trust domains get their own namespaces: `sg-publisher`,
    `sg-verifier` and `serveguard-demo`. Each role checks its own pre- and
    postconditions, skips what already holds and stops on conflicts. The playbook

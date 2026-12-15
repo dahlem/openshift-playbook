@@ -1,6 +1,7 @@
 ---
 # The story banner, built from the serveguard.openshift_ai stories role's
-# structured result: serveguard_stories_result = [{story, expected, verdict, reason}].
+# structured result: serveguard_stories_result = [{story, expected, verdict, reason}, and
+# from collection 0.3 actor, threat, layer]. The summary groups the stories by persona.
 # A story passes when its verdict equals the expected one. The URI-base WARNING appears
 # only for a value still under the reserved .invalid TLD (the default is github.com).
 
@@ -30,7 +31,7 @@
                   if (_sg_stories_stopped_at | default('')) | length > 0
              else 'all stories as expected'),
           '=' * 60, '']
-         + (serveguard_stories_result | map('sg_story_lines') | flatten)
+         + (serveguard_stories_result | sg_story_table)
          + ([''] + ['  adapter:      ' ~ serveguard_adapter_ref] if serveguard_adapter_ref is defined else [])
          + (['  VSA:          ' ~ ('admitted' if serveguard_vsa.admitted | bool else 'REFUSED') ~ ' for '
              ~ serveguard_vsa.adapter_ref ~ ((' (' ~ serveguard_vsa.reason ~ ')') if serveguard_vsa.reason else ''),

@@ -92,8 +92,9 @@ serveguard:
     python_modules: [kubernetes, jmespath]
     # The serveguard.openshift_ai collection this repository's checks and teardown expect
     # (0.2.0: its teardown removes the attestation namespace and both admission policies;
-    # 0.3.0: GPU scenarios serve on the certified bf16 path and qualify vLLM's kernels first).
-    collection_min: "0.3.0"
+    # 0.3.0: GPU scenarios serve on the certified bf16 path and qualify vLLM's kernels first;
+    # 0.4.0: each domain's steps act as its persona; the story results name actor and layer).
+    collection_min: "0.4.0"
     # Supply-chain attestation prerequisites (ADR-0001 §5.4)
     kyverno_min: "1.12.0"
     rhtas_minor: "1.3"
