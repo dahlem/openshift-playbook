@@ -28,6 +28,11 @@
           belong to the shared cluster. Only the workload is removed; drop teardown_platform /
           teardown_cluster.
       when: serveguard_platform_shared | default(false) | bool
+
+    - name: On a shared platform, never rotate the cluster-admin user
+      ansible.builtin.set_fact:
+        login_rotate_admin: false
+      when: serveguard_platform_shared | default(false) | bool
   roles:
     - role: login
   tasks:

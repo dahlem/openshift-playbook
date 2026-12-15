@@ -36,6 +36,11 @@
         file: "{{ versions_file }}"
         name: versions
 
+    - name: On a shared platform, never rotate the cluster-admin user
+      ansible.builtin.set_fact:
+        login_rotate_admin: false
+      when: serveguard_platform_shared | default(false) | bool
+
     - name: Log in
       ansible.builtin.include_role:
         name: login

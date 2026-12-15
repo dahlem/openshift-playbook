@@ -65,11 +65,17 @@
 - name: Determine if oc is logged in to correct cluster
   ansible.builtin.set_fact:
     _oc_check:
-      rc: "{{ 0 if (_oc_auth_check.rc == 0 and _rosa_api_check.rc == 0 and (_rosa_api_check.stdout | from_json).api.url | default('') in (_oc_server_check.stdout | default(''))) else 1 }}"
+      rc: >-
+        {{ 0 if (_oc_auth_check.rc == 0 and (
+             (_rosa_api_check.rc == 0
+              and (_rosa_api_check.stdout | from_json).api.url | default('') | length > 0
+              and (_rosa_api_check.stdout | from_json).api.url in (_oc_server_check.stdout | default('')))
+             or (login_cluster_api_url | length > 0
+                 and login_cluster_api_url in (_oc_server_check.stdout | default(''))))) else 1 }}
 
 - name: Try stored credentials
   when:
-    - _oc_check.rc != 0
+    - _oc_check.rc | int != 0
     - vault_oc_api_url | default('') | length > 0
     - vault_oc_password | default('') | length > 0
   block:
@@ -94,11 +100,24 @@
   register: _cluster_check
   changed_when: false
   failed_when: false
-  when: _oc_check.rc != 0
+  when: _oc_check.rc | int != 0
+
+- name: Refuse to rotate cluster-admin on a cluster that forbids it
+  ansible.builtin.fail:
+    msg: |
+      oc is not logged in to {{ rosa_cluster_name }}{{ (' (' ~ login_cluster_api_url ~ ')') if login_cluster_api_url | length > 0 else '' }}
+      and login_rotate_admin is false, so the cluster-admin user is left alone
+      (recreating it would rotate everyone's credentials). Log in yourself, e.g.
+        oc login {{ login_cluster_api_url if login_cluster_api_url | length > 0 else '<api url>' }}
+      then re-run the playbook.
+  when:
+    - _oc_check.rc | int != 0
+    - not (login_rotate_admin | bool)
 
 - name: Get or create cluster-admin credentials
   when:
-    - _oc_check.rc != 0
+    - _oc_check.rc | int != 0
+    - login_rotate_admin | bool
     - _cluster_check.rc | default(1) == 0
     - (_cluster_check.stdout | default('{}') | from_json).status.state | default('') == 'ready'
   block:

@@ -1,0 +1,9 @@
+---
+# When oc is not logged in to the cluster and no stored login works, the role can delete
+# and recreate the ROSA cluster-admin user to get fresh credentials. That rotates the
+# credentials everyone else on the cluster uses: set this false on any shared cluster, and
+# the role fails with a login hint instead.
+login_rotate_admin: true
+# The cluster's API URL, when known. If set and oc is logged in to it, the session counts
+# as valid even when `rosa describe cluster` fails (for example during an OCM outage).
+login_cluster_api_url: ""
