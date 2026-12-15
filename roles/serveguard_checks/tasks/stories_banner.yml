@@ -32,6 +32,8 @@
              else 'all stories as expected'),
           '=' * 60, '']
          + (serveguard_stories_result | sg_story_table)
+         + ((['', '  not run in this configuration: ' ~ (serveguard_stories_not_run | join(', '))])
+            if (serveguard_stories_not_run | default([])) | length > 0 else [])
          + ([''] + ['  adapter:      ' ~ serveguard_adapter_ref] if serveguard_adapter_ref is defined else [])
          + (['  VSA:          ' ~ ('admitted' if serveguard_vsa.admitted | bool else 'REFUSED') ~ ' for '
              ~ serveguard_vsa.adapter_ref ~ ((' (' ~ serveguard_vsa.reason ~ ')') if serveguard_vsa.reason else ''),

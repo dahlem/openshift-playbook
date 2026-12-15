@@ -419,6 +419,7 @@
               actor: publisher, threat: "scale the write factor B 64x", layer: consumer guard }
           - { story: admitted, expected: admitted, verdict: admitted, reason: answered, as_expected: true,
               actor: end-user, threat: "use the admitted service", layer: serving (vLLM) }
+        serveguard_stories_not_run: [blind-write, replay-edit]
         _sg_workload: { attestation_uri_base: "https://github.com/dahlem/serveguard/attestation" }
 
     - name: Personas in the catalog's order, each story under its persona with its layer
@@ -427,6 +428,7 @@
           - "(_sg_banner | select('match', '^  as ') | list) == ['  as end-user:', '  as publisher:', '  as serving-insider:']"
           - "_sg_banner | select('match', '^    denied +digest-swap  \\[API admission policy\\]$') | list | length == 1"
           - "_sg_banner | select('match', '^    refused +amplified-write  \\[consumer guard\\]$') | list | length == 1"
+          - "'  not run in this configuration: blind-write, replay-edit' in _sg_banner"
         fail_msg: "{{ _sg_banner | to_json }}"
 
     - name: Banner when a story step failed before every story was judged

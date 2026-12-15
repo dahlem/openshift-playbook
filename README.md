@@ -145,13 +145,18 @@ ansible-playbook playbooks/llm-endpoint-teardown.yml -e @scenarios/llama-3-70b/b
 
 ### ServeGuard demo (OpenShift AI)
 
-The [ServeGuard](https://arxiv.org/abs/2609.21515) OpenShift AI demo uses its own
+The [ServeGuard](https://arxiv.org/abs/2609.21515) OpenShift AI demo shows one property:
+vLLM serves a LoRA adapter only if the public verifier has verified its zero-knowledge
+certificate of read typing against the operator-signed trust anchor (without seeing the
+adapter) and the serving consumer's guard has checked the exact bytes vLLM loads (the
+commitment opening, the typed read factor, the write caps). The stories try to get around
+each check as a named persona and report which layer stopped them. The demo uses its own
 playbooks. They install RHOAI 3.x with **only KServe in standard (RawDeployment)
 mode**, plus cert-manager, its only dependency. There is no Serverless or Service
 Mesh. The playbooks then run the workload from the `serveguard.openshift_ai`
 collection (`requirements.yml`, or `requirements-dev.yml` for a sibling
 `../serveguard` checkout). Use `requirements-dev.yml` until the serveguard branch
-`satml-subliminal-revision` is merged and pushed. The collection's roles are
+`serveguard/personas` (collection 0.4.0) is merged into serveguard `main`. The collection's roles are
 `preflight`, `trust_anchor`, `receiver_image`, `publisher`, `public_verifier`,
 `serving_consumer` and `stories`, and the playbooks print each story's verdict:
 

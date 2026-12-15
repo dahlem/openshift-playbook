@@ -144,10 +144,10 @@ ansible-galaxy collection install -r requirements.yml       # includes serveguar
 `https://github.com/dahlem/serveguard.git#/integrations/openshift-ai/ansible`
 (branch `main`).
 
-> **Note:** the ServeGuard work currently lives on the serveguard branch
-> `satml-subliminal-revision`, which is not pushed. Until it is merged into
-> `main` and pushed, the git source does not contain the collection. Use the
-> local checkout:
+> **Note:** serveguard `main` carries collection 0.1.0; this repository requires
+> `versions.yml` `collection_min` (0.4.0), which is on the serveguard branch
+> `serveguard/personas` until it is merged. Until then the preflight reports
+> `< required 0.4.0` for the git source. Use a checkout of that branch:
 
 To work against a local checkout instead:
 
@@ -300,38 +300,58 @@ one is a `FAIL`.
 
 ### 7. Expected output
 
-Not yet observed on a cluster. The banner is built from the `stories` role's
-structured result, `serveguard_stories_result`, a list of
-`{story, expected, verdict, reason}`. The story names and reasons below are
-illustrative; the collection defines them.
+Observed on ddahlem-compute (ROSA HCP, RHOAI 3.6 EA, one L4) on 2026-12-14, gpu+receiver
+scenario, collection 0.2 layout (abridged; `outputs/rhoai-e2e/ddahlem-compute/nvidia-receiver/deploy.log`
+in the serveguard checkout that ran it):
 
 ```
 ============================================================
   ServeGuard on OpenShift AI: all stories as expected
 ============================================================
 
-  served       admitted adapter serves
-               completion: ...
-  refused      unadmitted InferenceService
-               denied: adapter must be admitted by ServeGuard
-  refused      forged verdict
-               denied: only the ServeGuard receiver may create ...
-  refused      tampered read factor
+  admitted     admitted
+               answered
+  denied       unadmitted
+               Failed to create object: b'{"kind":"Status","apiVersion":"v1",...
+  ...
+  refused      wrong-monitor-digest
+               layer 0: monitor digest differs from the anchor
+  refused      amplified-write
+               layer 0: write factor exceeds the receiver amplification cap
+  refused      tamper-read-factor
                layer 0: served (A, C, rho) do not open the commitment
-  refused      recommitted package
-               package root does not match trusted identity
-  refused      bytes changed after admission
-               adapter bytes differ from the admitted adapter digest
-  restored     restore
+  admitted     receiver-admitted
+               admitted; composition certificate re-checked on the served write factor
+  ...
+  admitted     restore
+               admitted; composition certificate re-checked on the served write factor
 
+  adapter:      oci://image-registry.openshift-image-registry.svc:5000/sg-publisher/serveguard-adapter@sha256:69c190fa...
+  VSA:          admitted for oci://.../serveguard-adapter@sha256:69c190fa... (admitted)
+  VSA digest:   992219ae1f5064b7deb6647dd7672d2e4479c1e1f0ca4e438d21f396a7a46e6b
+  levels:       SERVEGUARD_CONFINEMENT_V1, SERVEGUARD_COMPOSITION_V1
+  receiver:     detector 9a58d7fc... (4/4 receiver stories as expected)
+  caps:         beta 4.0, gamma 16.0
+  trust anchor: 01000246cc0389f1dc1928568f87fa0966a247297fdf04288522f2e830a96be2 (operator-signed)
 ============================================================
 ```
 
-A story passes when its verdict equals its expected verdict. Any other story is
-marked `(expected ...)`, the header says how many were not as expected, and the
-playbook fails after printing the banner. If the `stories` role fails itself, the
-banner still prints whatever it recorded. For what each story proves, read the
-serveguard chapter.
+From collection 0.4 the stories are grouped by the persona who attempts them (end user,
+deployer, verifier, publisher, registry writer, serving insider), each line names the layer
+that decided it (`[API admission policy]`, `[consumer guard]`, ...), and the reasons are
+readable: the API server's message instead of its JSON status, digests cut to 12 hex digits.
+The 0.4 layout has not yet been observed on a cluster. The story table with each story's
+attempt, persona and deciding layer is in the collection's README (*Personas: who acts, and
+the story table*).
+
+`beta` and `gamma` are the anchor's caps on `||B_s||_2` and `||B_s C||_2`; the VSA is the
+verifier's signed SLSA verification summary for the adapter digest; its levels are explained
+in the collection's README (*What the VSA levels mean*).
+
+A story passes when its verdict equals its expected verdict and the expected component
+decided it. Any other story is marked `(expected ...)`, the header says how many were not as
+expected, and the playbook fails after printing the banner. If the `stories` role fails
+itself, the banner still prints whatever it recorded.
 
 ### 8. Teardown
 
