@@ -62,6 +62,22 @@
       loop: "{{ serveguard_namespace_quotas | dict2items }}"
       loop_control: { label: "{{ item.key }}: {{ item.value }}" }
 
+    # A quota on requests.cpu/memory rejects pods that set none (builds); give them a default.
+    - name: Default requests
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: LimitRange
+          metadata: { name: serveguard-defaults, namespace: "{{ item.key }}" }
+          spec:
+            limits:
+              - type: Container
+                defaultRequest: "{{ serveguard_namespace_default_requests }}"
+      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop_control: { label: "{{ item.key }}" }
+      when: serveguard_namespace_default_requests | default({}) | length > 0
+
 - name: Run the ServeGuard workload (serveguard.openshift_ai)
   ansible.builtin.include_tasks: serveguard-demo-workload.yml
   when: not (serveguard_existing_platform_preflight_only | default(false) | bool)
