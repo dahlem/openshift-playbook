@@ -253,7 +253,11 @@ Platform steps run as *pre → step → post* (`playbooks/includes/serveguard-de
    1. `preflight`
    2. `trust_anchor`
    3. `receiver_image`
-   4. `serving_consumer` `tasks_from: prepare`
+   4. `serving_consumer` `tasks_from: prepare`. With `gpu.yml` this ends with the kernel
+      qualification Job (`serveguard-qualify-kernels`): vLLM's own LoRA kernels, in the
+      pinned CUDA image on the pool's GPU, are checked against the bounds core certifies for
+      the bf16 path (`cuda-bf16-vllm-lora-v_proj`); a violation stops the run. It needs the
+      GPU before the predictor does, and `serveguard_qualify_kernels: false` skips it.
    5. `public_verifier` `tasks_from: approve`
    6. `publisher`
    7. `public_verifier` `tasks_from: admit`
