@@ -23,6 +23,7 @@ run test_preflight.yml
 run test_identity.yml
 run test_workload.yml
 run test_login.yml
+run test_images.yml
 # RHTAS trust-config export against a fixture TUF repository on localhost.
 tuf="$(mktemp -d)"; port=$((20000 + RANDOM % 20000))
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$tuf" >/dev/null 2>&1 & srv=$!

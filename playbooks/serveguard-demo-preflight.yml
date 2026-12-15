@@ -27,6 +27,9 @@
 
     # Session logins only (local CLI state). Unlike the login role, this never
     # creates a cluster-admin user or writes credentials.
+    - name: The scenario's images are pinned by digest (before anything is created)
+      ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_images }
+
     - name: Check the OCM/ROSA session
       ansible.builtin.command: rosa whoami
       register: _sg_pf_rosa

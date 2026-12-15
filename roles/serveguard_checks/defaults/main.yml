@@ -25,3 +25,8 @@ serveguard_wait_gpu: 1200
 serveguard_cluster_workers: 2
 # serveguard-demo-on-cluster.yml sets this: the cluster must already exist.
 serveguard_cluster_must_exist: false
+
+# pre_images: the scenario variables naming images the collection deploys, and the
+# collection's digest pattern (tests/serveguard/test_interface.yml keeps them equal).
+serveguard_checks_image_vars: [serveguard_vllm_image, serveguard_image, serveguard_attack_image]
+serveguard_checks_digest_image_pattern: '^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?/([a-z0-9]+([._-][a-z0-9]+)*/)*[a-z0-9]+([._-][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$'

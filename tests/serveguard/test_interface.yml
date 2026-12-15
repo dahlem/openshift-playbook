@@ -31,6 +31,13 @@
           {{ lookup('ansible.builtin.file', real ~ '/roles/common/defaults/main.yml') | from_yaml
              | sg_resolve_defaults({'serveguard_predictor_cpu': expect_override} if expect_override is defined else {}) }}
 
+    - name: The playbook's early image check uses the collection's digest pattern
+      ansible.builtin.assert:
+        that:
+          - _real_defaults.serveguard_digest_image_pattern == _checks_defaults.serveguard_checks_digest_image_pattern
+      vars:
+        _checks_defaults: "{{ lookup('ansible.builtin.file', repo ~ '/roles/serveguard_checks/defaults/main.yml') | from_yaml }}"
+
     - name: Templated defaults resolve offline (keys dir under the work dir)
       ansible.builtin.assert:
         that:

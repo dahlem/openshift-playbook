@@ -1135,7 +1135,15 @@ def sg_eval_workload(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]
                               "collection not installed: ansible-galaxy collection install -r requirements-dev.yml "
                               "(sibling ../serveguard) or -r requirements.yml (git)")],
                 "action": "none", "workload": {}}
-    rows.append(_row(step, req["collection"], "ok", f"{coll.get('version', '?')} at {coll.get('path', '?')}"))
+    minimum = req.get("collection_min")
+    version = str(coll.get("version") or "")
+    if minimum and not (version and version_at_least(version, minimum)):
+        rows.append(_row(step, req["collection"], "fail",
+                         f"{version or '?'} at {coll.get('path', '?')} < required {minimum}: update the serveguard "
+                         "checkout or reinstall (ansible-galaxy collection install --force -r requirements.yml)"))
+    else:
+        rows.append(_row(step, req["collection"], "ok", f"{coll.get('version', '?')} at {coll.get('path', '?')}"
+                         + (f" (>= {minimum})" if minimum else "")))
     defaults, overrides = raw.get("defaults") or {}, raw.get("overrides") or {}
     workload: dict[str, Any] = {"supply_chain": "serveguard_signing_mode" in defaults}
     for key, var in (req.get("names") or {}).items():

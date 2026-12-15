@@ -1,14 +1,18 @@
 ---
 collections:
   - name: kubernetes.core
-    version: ">=3.0.0"
+    version: ">=3.0.0,<7.0.0"
   - name: amazon.aws
     version: ">=7.0.0"
+  # json_query (gpu_pool_scale, serveguard_checks); it also needs the jmespath Python
+  # module, which the local preflight checks.
+  - name: community.general
+    version: ">=8.0.0"
   # The ServeGuard workload (playbooks/serveguard-demo*.yml), from the serveguard
-  # repository's integrations/openshift-ai/ansible directory. For a local
-  # checkout next to this repository use requirements-dev.yml instead. The
-  # collection is on the serveguard branch satml-subliminal-revision (not pushed
-  # yet); until it is merged and pushed, use requirements-dev.yml.
+  # repository's integrations/openshift-ai/ansible directory. For a local checkout next to
+  # this repository use requirements-dev.yml instead. Pin a commit of serveguard main for a
+  # reproducible run (version: <sha>); the preflight checks the installed collection is at
+  # least versions.yml serveguard.requirements.collection_min.
   - name: https://github.com/dahlem/serveguard.git#/integrations/openshift-ai/ansible
     type: git
     version: main

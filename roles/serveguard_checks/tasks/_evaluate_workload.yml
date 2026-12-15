@@ -4,6 +4,7 @@
     _sg_result: >-
       {{ _sg_raw_workload | sg_eval_workload({
            'collection': serveguard_collection,
+           'collection_min': versions.serveguard.requirements.collection_min | default(none),
            'names': serveguard_workload_vars,
            'required': serveguard_workload_required | map('extract', serveguard_workload_vars) | list }) }}
 

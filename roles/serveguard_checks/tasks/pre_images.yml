@@ -1,0 +1,17 @@
+---
+# Local, before anything is created or paid for: every image the scenario hands to the
+# serveguard.openshift_ai collection is pinned by digest. The collection refuses a tag at
+# render time, which is after the cluster, the pool and the platform already exist.
+- name: "pre images: the scenario's images are pinned by digest"
+  ansible.builtin.assert:
+    that:
+      - _sg_image is match(serveguard_checks_digest_image_pattern)
+    fail_msg: >-
+      {{ item }} = {{ _sg_image }} is not pinned by digest (registry/repo@sha256:<64 hex>).
+      Resolve it once (skopeo inspect docker://{{ _sg_image }} shows the Digest) and pin
+      that digest in versions.yml or the scenario.
+    quiet: true
+  loop: "{{ serveguard_checks_image_vars }}"
+  vars:
+    _sg_image: "{{ lookup('ansible.builtin.vars', item, default='') }}"
+  when: _sg_image | length > 0
