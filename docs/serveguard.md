@@ -591,7 +591,9 @@ and `write-basis.yml`.
 
 Both change the anchor digest, so a pinned anchor is a `CONFLICT` unless
 `serveguard_overrides.trust_anchor` is set. Both render offline with the collection
-(checked 2026-12-16, cpu and gpu); neither has run on a cluster.
+(checked 2026-12-16, cpu and gpu). Both ran together on ddahlem-compute on 2026-12-16
+(cpu, collection 0.5.0): every story as expected, the write stories included, and the
+compiled floor certified.
 
 ### Receiver composition certificate (optional)
 

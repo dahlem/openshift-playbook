@@ -10,5 +10,5 @@
 # stories are unchanged; set serveguard_compiled_floor_max: "n/d" to enforce one. The
 # anchor becomes version 2, so its digest changes: an anchor pinned as v1 is a CONFLICT
 # in the preflight unless serveguard_overrides.trust_anchor is set.
-# Offline only so far; not yet run on a cluster.
+# Ran on ddahlem-compute 2026-12-16 with cpu.yml and write-basis.yml: every story as expected.
 serveguard_require_compiled_floor: true

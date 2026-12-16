@@ -11,5 +11,5 @@
 # write-typed-admitted and blind-write. The policy, and so the anchor digest, changes: an
 # anchor pinned without a write basis is a CONFLICT in the preflight unless
 # serveguard_overrides.trust_anchor is set.
-# Offline only so far (make local-stories-synthetic WRITE_WIDTH=2); not yet run on a cluster.
+# Ran on ddahlem-compute 2026-12-16 with cpu.yml and compiled-floor.yml: every story as expected.
 serveguard_write_width: "8"
