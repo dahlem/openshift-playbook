@@ -249,7 +249,10 @@ Platform steps run as *pre → step → post* (`playbooks/includes/serveguard-de
    `Ready` with the required component states.
 8. The registry, StorageClass and capacity checks for the workload.
 9. The workload (`playbooks/includes/serveguard-demo-workload.yml`): the
-   collection's roles in the order of its own `playbooks/demo.yml`:
+   collection's roles in the order of its own `playbooks/demo.yml`. Each role's
+   precondition, postcondition, skip and conflict rule are in the collection's README,
+   *Roles* (installed at `collections/ansible_collections/serveguard/openshift_ai/README.md`);
+   this list gives only the order:
    1. `preflight`
    2. `trust_anchor`
    3. `receiver_image`
