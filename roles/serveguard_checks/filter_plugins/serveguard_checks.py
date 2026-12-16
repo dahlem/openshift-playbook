@@ -1008,9 +1008,9 @@ def sg_eval_image_policy(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, 
     if req.get("mode") == "keyless":
         rows.append(_row(step, "root of trust", "fail", "only PublicKey is implemented here; keyless (FulcioCAWithRekor) is not"))
     elif not req.get("key_path"):
-        rows.append(_row(step, "receiver image key", "fail", "set serveguard_receiver_image_public_key to the PEM the receiver image is signed with"))
+        rows.append(_row(step, "tool image key", "fail", "set serveguard_tool_image_public_key to the PEM the tool image is signed with"))
     elif not raw.get("key_exists"):
-        rows.append(_row(step, "receiver image key", "fail", f"{req['key_path']} not found"))
+        rows.append(_row(step, "tool image key", "fail", f"{req['key_path']} not found"))
     rows.append(_row(step, "ROSA HCP", "warn", "ClusterImagePolicy on ROSA HCP node pools is unverified; it covers images, never the adapter"))
     if _blocking(rows):
         return {"rows": rows, "action": "none"}
@@ -1218,7 +1218,7 @@ def sg_workload_demands(w: dict[str, Any], accelerator: str, min_ephemeral: str)
     gpu = 1 if accelerator == "nvidia" else 0
     pred, guard, job, build = pair("predictor"), pair("guard"), pair("job"), pair("build")
     out = []
-    if build and not w.get("receiver_image"):
+    if build and not w.get("tool_image"):
         out.append({"name": "receiver build", "cpu": f"{build[0]}m", "memory": build[1]})
     if job:
         out.append({"name": "tools Job", "cpu": f"{job[0]}m", "memory": job[1]})

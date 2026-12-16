@@ -40,7 +40,7 @@
       namespace: serveguard-demo
       publisher_namespace: sg-publisher
       verifier_namespace: sg-verifier
-      receiver_image: ""
+      tool_image: ""
       storage_class: ""
       store_access_mode: ReadWriteOnce
       logrows: 19
@@ -69,7 +69,7 @@
       serveguard_allow_existing_kyverno: false
       serveguard_allow_securesign_update: false
       serveguard_cluster_image_policy: false
-      serveguard_receiver_image_public_key: ""
+      serveguard_tool_image_public_key: ""
       serveguard_allow_cip_tech_preview: false
       serveguard_quay: {}
       serveguard_allow_cluster_version: false

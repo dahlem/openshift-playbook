@@ -8,7 +8,7 @@
   gather_facts: false
   vars:
     serveguard_run_stories: true
-    _demo_order: [preflight, trust_anchor, receiver_image, "serving_consumer:prepare", "public_verifier:approve",
+    _demo_order: [preflight, trust_anchor, tool_image, "serving_consumer:prepare", "public_verifier:approve",
                   publisher, "public_verifier:admit", "serving_consumer:serve", stories, "serving_consumer:serve"]
   tasks:
     - name: Run the workload include

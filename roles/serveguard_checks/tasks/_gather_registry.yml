@@ -2,7 +2,7 @@
 - name: Is the internal registry used (receiver build or adapter registry)?
   ansible.builtin.set_fact:
     _sg_registry_needed: >-
-      {{ (_sg_workload.receiver_image | default('')) | length == 0
+      {{ (_sg_workload.tool_image | default('')) | length == 0
          or (_sg_workload.registry | default('')) is match('image-registry.openshift-image-registry.svc') }}
 
 - name: Read the image registry config

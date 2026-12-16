@@ -1,7 +1,7 @@
 ---
 # ServeGuard on OpenShift AI, end to end: ROSA HCP cluster, a serving pool,
 # cert-manager + RHOAI (KServe standard only), then the ServeGuard workload from
-# the serveguard.openshift_ai collection (preflight -> trust_anchor -> receiver_image
+# the serveguard.openshift_ai collection (preflight -> trust_anchor -> tool_image
 # -> publisher -> public_verifier -> serving_consumer -> stories). This playbook owns
 # the platform; the collection owns the workload.
 #
