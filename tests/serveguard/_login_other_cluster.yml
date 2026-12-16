@@ -1,0 +1,26 @@
+---
+# One case of test_login.yml: oc (or a stored login) is on another cluster; the role must
+# refuse rather than proceed. Appends "<name>: refused" or what happened instead to `other`.
+- name: "{{ case.name }}"
+  block:
+    - name: Run the login role's authentication
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/login/tasks/authenticate.yml"
+      vars:
+        login_rotate_admin: false
+        login_cluster_api_url: "{{ url }}"
+        vault_oc_api_url: "{{ case.stored | default('') }}"
+        vault_oc_password: "{{ 'x' if case.stored is defined else '' }}"
+    - name: The role should not have succeeded
+      ansible.builtin.set_fact: { other: "{{ other | default([]) + [case.name ~ ': passed through'] }}" }
+  rescue:
+    - name: Record the refusal
+      ansible.builtin.set_fact:
+        other: >-
+          {{ other | default([]) + [case.name ~ ': '
+             ~ ('refused' if 'login_rotate_admin is false' in ansible_failed_result.msg
+                else ansible_failed_result.msg)] }}
+  environment:
+    PATH: "{{ stubs.path }}:{{ lookup('env', 'PATH') }}"
+    STUB_OC: "{{ case.oc }}"
+    STUB_ROSA_DESCRIBE: "{{ case.rosa }}"
+    STUB_SERVER: "{{ case.server }}"
