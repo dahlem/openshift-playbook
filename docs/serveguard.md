@@ -300,35 +300,54 @@ one is a `FAIL`.
 
 ### 7. Expected output
 
-Observed on ddahlem-compute (ROSA HCP, RHOAI 3.6 EA, one L4) on 2026-12-14, gpu+receiver
-scenario, collection 0.2 layout (abridged; `outputs/rhoai-e2e/ddahlem-compute/nvidia-receiver/deploy.log`
-in the serveguard checkout that ran it):
+Observed on ddahlem-compute (ROSA HCP, RHOAI 3.6 EA) on 2026-12-16, cpu+receiver scenario,
+collection 0.4.0 (abridged; `outputs/rhoai-e2e/ddahlem-compute/cpu-receiver/deploy.log` in the
+serveguard checkout that ran it). The stories are grouped by the persona who attempts them,
+and each line names the layer that decided it:
 
 ```
 ============================================================
   ServeGuard on OpenShift AI: all stories as expected
 ============================================================
 
-  admitted     admitted
-               answered
-  denied       unadmitted
-               Failed to create object: b'{"kind":"Status","apiVersion":"v1",...
-  ...
-  refused      wrong-monitor-digest
-               layer 0: monitor digest differs from the anchor
-  refused      amplified-write
-               layer 0: write factor exceeds the receiver amplification cap
-  refused      tamper-read-factor
-               layer 0: served (A, C, rho) do not open the commitment
-  admitted     receiver-admitted
-               admitted; composition certificate re-checked on the served write factor
-  ...
-  admitted     restore
-               admitted; composition certificate re-checked on the served write factor
+  as end-user:
+    admitted     admitted  [serving (vLLM)]
+                 answered
+  as deployer:
+    admitted     receiver-admitted  [consumer guard]
+                 admitted; composition certificate re-checked on the served write factor
+    admitted     restore  [consumer guard]
+                 admitted; composition certificate re-checked on the served write factor
+  as verifier:
+    denied       verifier-cannot-read-private  [API authorization (RBAC)]
+                 denied: all 4 access reviews
+  as publisher:
+    denied       publisher-cannot-write-verdict  [API authorization (RBAC)]
+                 denied: all 3 access reviews
+    refused      wrong-monitor-digest  [public verifier]
+                 layer 0: monitor digest differs from the anchor
+    refused      amplified-write  [consumer guard]
+                 layer 0: write factor exceeds the receiver amplification cap
+    refused      receiver-tau-looser  [public verifier]
+                 receiver tau 2.479 is looser than the anchor's
+    ...
+  as registry-writer:
+    refused      wrong-signer  [public verifier]
+                 no confinement statement for sha256:13907286153f... signed by a trusted identity (no signature by a pinned key
+    ...
+  as serving-insider:
+    denied       forged-verdict  [API admission policy]
+                 inferenceservices.serving.kserve.io \
+    ...
+    denied       nobody-else-acts-as-the-verifier  [API authorization (RBAC)]
+                 denied: all 16 access reviews
+    refused      after-admission  [consumer guard]
+                 layer 0: served (A, C, rho) do not open the commitment
 
-  adapter:      oci://image-registry.openshift-image-registry.svc:5000/sg-publisher/serveguard-adapter@sha256:69c190fa...
-  VSA:          admitted for oci://.../serveguard-adapter@sha256:69c190fa... (admitted)
-  VSA digest:   992219ae1f5064b7deb6647dd7672d2e4479c1e1f0ca4e438d21f396a7a46e6b
+  not run in this configuration: write-typed-admitted, blind-write, replay-edit
+
+  adapter:      oci://image-registry.openshift-image-registry.svc:5000/sg-publisher/serveguard-adapter@sha256:17723f76...
+  VSA:          admitted for oci://.../serveguard-adapter@sha256:17723f76... (certificate verified; VSA issued)
   levels:       SERVEGUARD_CONFINEMENT_V1, SERVEGUARD_COMPOSITION_V1
   receiver:     detector 9a58d7fc... (4/4 receiver stories as expected)
   caps:         beta 4.0, gamma 16.0
@@ -336,13 +355,14 @@ in the serveguard checkout that ran it):
 ============================================================
 ```
 
-From collection 0.4 the stories are grouped by the persona who attempts them (end user,
-deployer, verifier, publisher, registry writer, serving insider), each line names the layer
-that decided it (`[API admission policy]`, `[consumer guard]`, ...), and the reasons are
-readable: the API server's message instead of its JSON status, digests cut to 12 hex digits.
-The 0.4 layout has not yet been observed on a cluster. The story table with each story's
-attempt, persona and deciding layer is in the collection's README (*Personas: who acts, and
-the story table*).
+In this run the admission-policy lines showed only `inferenceservices.serving.kserve.io \`:
+kubernetes.core quotes the API body as a Python bytes literal, which the 0.4.0 reason
+formatter did not unquote. Fixed after the run (serveguard `384ca6e1`); the line now reads
+as the policy's message, here `only the public verifier (system:serviceaccount:sg-verifier:serveguard-verifier)
+may create a KServe serving object here or change its spec, labels or annotations (the
+ServeGuard verdict among them)`. Reasons are cut at 120 characters. The story table with
+each story's attempt, persona and deciding layer is in the collection's README (*Personas:
+who acts, and the story table*).
 
 `beta` and `gamma` are the anchor's caps on `||B_s||_2` and `||B_s C||_2`; the VSA is the
 verifier's signed SLSA verification summary for the adapter digest; its levels are explained
