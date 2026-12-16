@@ -357,7 +357,8 @@ and each line names the layer that decided it:
 
 In this run the admission-policy lines showed only `inferenceservices.serving.kserve.io \`:
 kubernetes.core quotes the API body as a Python bytes literal, which the 0.4.0 reason
-formatter did not unquote. Fixed after the run (serveguard `384ca6e1`); the line now reads
+formatter did not unquote. Fixed after the run (serveguard `384ca6e1`); in the gpu and
+gpu+receiver runs later that day (certified bf16 path, every story as expected) the line reads
 as the policy's message, here `only the public verifier (system:serviceaccount:sg-verifier:serveguard-verifier)
 may create a KServe serving object here or change its spec, labels or annotations (the
 ServeGuard verdict among them)`. Reasons are cut at 120 characters. The story table with
