@@ -4,6 +4,6 @@
 # workload variables in role defaults, and serveguard_stories_result.
 namespace: serveguard
 name: openshift_ai
-version: 0.0.0-stub
+version: 0.4.0
 readme: README.md
 authors: [openshift-playbook tests]

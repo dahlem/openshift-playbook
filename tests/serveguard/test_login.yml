@@ -1,0 +1,95 @@
+---
+# Offline: the login role never deletes or recreates the ROSA cluster-admin user when
+# login_rotate_admin is false (shared clusters), and it accepts an oc session on the
+# configured API URL even when `rosa describe cluster` fails. aws, ocm, rosa and oc are
+# stubs on PATH that record every call.
+- name: Login role on a shared cluster (offline)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    aws_region: us-east-1
+    rosa_cluster_name: shared-c
+    vault_ocm_token: unused
+    url: https://api.shared-c.example:443
+  tasks:
+    - name: Make a stub directory
+      ansible.builtin.tempfile: { state: directory, suffix: login-stubs }
+      register: stubs
+
+    - name: Write the stubs (behaviour selected by STUB_OC and STUB_ROSA_DESCRIBE)
+      ansible.builtin.copy:
+        dest: "{{ stubs.path }}/{{ item }}"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          echo "{{ item }} $*" >> "{{ stubs.path }}/calls.log"
+          case "{{ item }} $1 $2" in
+            "oc whoami --show-server") echo "$STUB_SERVER"; exit 0 ;;
+            "oc whoami "*) [ "$STUB_OC" = ok ] && { echo admin; exit 0; }; exit 1 ;;
+            "rosa describe cluster"*)
+              [ "$STUB_ROSA_DESCRIBE" = ok ] || exit 1
+              echo '{"api": {"url": "{{ url }}"}, "status": {"state": "ready"}}'; exit 0 ;;
+            "rosa create admin"*) echo '{"api_url": "{{ url }}", "password": "x"}'; exit 0 ;;
+          esac
+          exit 0
+      loop: [aws, ocm, rosa, oc]
+
+    - name: "Case 1: not logged in and rotation forbidden, so the role fails with a hint"
+      block:
+        - name: Run the login role's authentication
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/login/tasks/authenticate.yml"
+          vars:
+            login_rotate_admin: false
+            login_cluster_api_url: "{{ url }}"
+        - name: The role should not have succeeded
+          ansible.builtin.set_fact: { case1: passed-through }
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact: { case1: "{{ ansible_failed_result.msg }}" }
+      environment:
+        PATH: "{{ stubs.path }}:{{ lookup('env', 'PATH') }}"
+        STUB_OC: fail
+        STUB_ROSA_DESCRIBE: ok
+        STUB_SERVER: ""
+
+    - name: Read the calls of case 1
+      ansible.builtin.slurp: { src: "{{ stubs.path }}/calls.log" }
+      register: calls1
+
+    - name: Case 1 refused without touching the admin user
+      ansible.builtin.assert:
+        that:
+          - "'login_rotate_admin is false' in case1"
+          - "'oc login ' ~ url in case1"
+          - "'rosa delete admin' not in (calls1.content | b64decode)"
+          - "'rosa create admin' not in (calls1.content | b64decode)"
+
+    - name: Reset the call log
+      ansible.builtin.file: { path: "{{ stubs.path }}/calls.log", state: absent }
+
+    - name: "Case 2: oc on the configured URL is accepted while rosa describe fails"
+      block:
+        - name: Run the login role's authentication
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/login/tasks/authenticate.yml"
+          vars:
+            login_rotate_admin: false
+            login_cluster_api_url: "{{ url }}"
+      environment:
+        PATH: "{{ stubs.path }}:{{ lookup('env', 'PATH') }}"
+        STUB_OC: ok
+        STUB_ROSA_DESCRIBE: fail
+        STUB_SERVER: "{{ url }}"
+
+    - name: Read the calls of case 2
+      ansible.builtin.slurp: { src: "{{ stubs.path }}/calls.log" }
+      register: calls2
+
+    - name: Case 2 logged nothing in and touched no admin
+      ansible.builtin.assert:
+        that:
+          - _oc_check.rc | int == 0
+          - "'admin' not in (calls2.content | b64decode | regex_findall('rosa (?:create|delete) admin') | join)"
+          - "'oc login' not in (calls2.content | b64decode)"
+
+    - name: Remove the stubs
+      ansible.builtin.file: { path: "{{ stubs.path }}", state: absent }

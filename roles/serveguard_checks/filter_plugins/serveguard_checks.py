@@ -1135,7 +1135,15 @@ def sg_eval_workload(raw: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]
                               "collection not installed: ansible-galaxy collection install -r requirements-dev.yml "
                               "(sibling ../serveguard) or -r requirements.yml (git)")],
                 "action": "none", "workload": {}}
-    rows.append(_row(step, req["collection"], "ok", f"{coll.get('version', '?')} at {coll.get('path', '?')}"))
+    minimum = req.get("collection_min")
+    version = str(coll.get("version") or "")
+    if minimum and not (version and version_at_least(version, minimum)):
+        rows.append(_row(step, req["collection"], "fail",
+                         f"{version or '?'} at {coll.get('path', '?')} < required {minimum}: update the serveguard "
+                         "checkout or reinstall (ansible-galaxy collection install --force -r requirements.yml)"))
+    else:
+        rows.append(_row(step, req["collection"], "ok", f"{coll.get('version', '?')} at {coll.get('path', '?')}"
+                         + (f" (>= {minimum})" if minimum else "")))
     defaults, overrides = raw.get("defaults") or {}, raw.get("overrides") or {}
     workload: dict[str, Any] = {"supply_chain": "serveguard_signing_mode" in defaults}
     for key, var in (req.get("names") or {}).items():
@@ -1543,6 +1551,29 @@ def sg_story_lines(result: dict[str, Any]) -> list[str]:
     return lines
 
 
+_PERSONA_ORDER = ["end-user", "deployer", "verifier", "publisher", "registry-writer",
+                  "serving-insider"]
+
+
+def sg_story_table(results: list[dict[str, Any]]) -> list[str]:
+    """Story results -> banner lines grouped by persona (the attempt's actor); each story
+    names the defence layer that decided it. Results without an actor form one group."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for result in results or []:
+        groups.setdefault(str(result.get("actor") or "stories"), []).append(result)
+    order = [a for a in _PERSONA_ORDER if a in groups] + [a for a in groups if a not in _PERSONA_ORDER]
+    lines: list[str] = []
+    for actor in order:
+        lines.append(f"  as {actor}:")
+        for result in groups[actor]:
+            story_lines = sg_story_lines(result)
+            layer = result.get("layer")
+            if layer:
+                story_lines[0] += f"  [{layer}]"
+            lines.extend("  " + line for line in story_lines)
+    return lines
+
+
 def serveguard_row(row: dict[str, str]) -> str:
     return f"{row['step'][:21]:<21} {row['check'][:38]:<38} {row['status'].upper():<9} {row['detail']}"
 
@@ -1553,6 +1584,7 @@ class FilterModule:
             "serveguard_row": serveguard_row,
             "sg_story_failures": sg_story_failures,
             "sg_story_lines": sg_story_lines,
+            "sg_story_table": sg_story_table,
             "sg_collection_location": sg_collection_location,
             "sg_merge_dicts": sg_merge_dicts,
             "sg_resolve_defaults": sg_resolve_defaults,

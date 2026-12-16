@@ -1,0 +1,30 @@
+---
+# Offline: pre_images refuses a tagged image before anything is created, accepts digests,
+# and ignores image variables the scenario leaves empty (in-cluster builds).
+- name: Early image digest check (offline)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    digest: "registry.redhat.io/rhaii/vllm-cuda-rhel9@sha256:{{ '0' * 64 }}"
+  tasks:
+    - name: Digests and empty values pass
+      ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_images }
+      vars:
+        serveguard_vllm_image: "{{ digest }}"
+        serveguard_image: ""
+
+    - name: A tag is refused
+      block:
+        - name: Run the check on a tagged image
+          ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_images }
+          vars:
+            serveguard_vllm_image: registry.redhat.io/rhaii/vllm-cuda-rhel9:3.5.0
+        - name: The check should have failed
+          ansible.builtin.set_fact: { refused: false }
+      rescue:
+        - name: Record the refusal
+          ansible.builtin.set_fact: { refused: "{{ 'not pinned by digest' in (ansible_failed_result.results | default([]) | map(attribute='msg', default='') | join(' ')) }}" }
+
+    - name: The tag was refused with the hint
+      ansible.builtin.assert:
+        that: refused | bool

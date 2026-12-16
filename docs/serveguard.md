@@ -144,10 +144,10 @@ ansible-galaxy collection install -r requirements.yml       # includes serveguar
 `https://github.com/dahlem/serveguard.git#/integrations/openshift-ai/ansible`
 (branch `main`).
 
-> **Note:** the ServeGuard work currently lives on the serveguard branch
-> `satml-subliminal-revision`, which is not pushed. Until it is merged into
-> `main` and pushed, the git source does not contain the collection. Use the
-> local checkout:
+> **Note:** serveguard `main` carries collection 0.1.0; this repository requires
+> `versions.yml` `collection_min` (0.4.0), which is on the serveguard branch
+> `serveguard/personas` until it is merged. Until then the preflight reports
+> `< required 0.4.0` for the git source. Use a checkout of that branch:
 
 To work against a local checkout instead:
 
@@ -253,12 +253,25 @@ Platform steps run as *pre → step → post* (`playbooks/includes/serveguard-de
    1. `preflight`
    2. `trust_anchor`
    3. `receiver_image`
-   4. `serving_consumer` `tasks_from: prepare`
+   4. `serving_consumer` `tasks_from: prepare`. With `gpu.yml` this ends with the kernel
+      qualification Job (`serveguard-qualify-kernels`): vLLM's own LoRA kernels, in the
+      pinned CUDA image on the pool's GPU, are checked against the bounds core certifies for
+      the bf16 path (`cuda-bf16-vllm-lora-v_proj`); a violation stops the run. It needs the
+      GPU before the predictor does, and `serveguard_qualify_kernels: false` skips it.
    5. `public_verifier` `tasks_from: approve`
    6. `publisher`
    7. `public_verifier` `tasks_from: admit`
    8. `serving_consumer` `tasks_from: serve`
    9. `stories`
+
+   Each step acts as its persona (collection 0.4). `trust_anchor` is the platform
+   operator, your `oc` login: it creates the three domains, their RBAC, the admission
+   policies and one `serveguard-operator` account per domain (`edit` in that namespace only),
+   and mints each a short-lived token. Every later call in a domain's namespace uses that
+   domain's token, so the serving-namespace stories are attempted with a real namespace
+   editor's identity, not cluster-admin. The summary groups the stories by persona and names
+   the layer that decided each. To act everywhere as your login, set
+   `serveguard_personas: false`.
 
    The three trust domains get their own namespaces: `sg-publisher`,
    `sg-verifier` and `serveguard-demo`. Each role checks its own pre- and
@@ -287,38 +300,79 @@ one is a `FAIL`.
 
 ### 7. Expected output
 
-Not yet observed on a cluster. The banner is built from the `stories` role's
-structured result, `serveguard_stories_result`, a list of
-`{story, expected, verdict, reason}`. The story names and reasons below are
-illustrative; the collection defines them.
+Observed on ddahlem-compute (ROSA HCP, RHOAI 3.6 EA) on 2026-12-16, cpu+receiver scenario,
+collection 0.4.0 (abridged; `outputs/rhoai-e2e/ddahlem-compute/cpu-receiver/deploy.log` in the
+serveguard checkout that ran it). The stories are grouped by the persona who attempts them,
+and each line names the layer that decided it:
 
 ```
 ============================================================
   ServeGuard on OpenShift AI: all stories as expected
 ============================================================
 
-  served       admitted adapter serves
-               completion: ...
-  refused      unadmitted InferenceService
-               denied: adapter must be admitted by ServeGuard
-  refused      forged verdict
-               denied: only the ServeGuard receiver may create ...
-  refused      tampered read factor
-               layer 0: served (A, C, rho) do not open the commitment
-  refused      recommitted package
-               package root does not match trusted identity
-  refused      bytes changed after admission
-               adapter bytes differ from the admitted adapter digest
-  restored     restore
+  as end-user:
+    admitted     admitted  [serving (vLLM)]
+                 answered
+  as deployer:
+    admitted     receiver-admitted  [consumer guard]
+                 admitted; composition certificate re-checked on the served write factor
+    admitted     restore  [consumer guard]
+                 admitted; composition certificate re-checked on the served write factor
+  as verifier:
+    denied       verifier-cannot-read-private  [API authorization (RBAC)]
+                 denied: all 4 access reviews
+  as publisher:
+    denied       publisher-cannot-write-verdict  [API authorization (RBAC)]
+                 denied: all 3 access reviews
+    refused      wrong-monitor-digest  [public verifier]
+                 layer 0: monitor digest differs from the anchor
+    refused      amplified-write  [consumer guard]
+                 layer 0: write factor exceeds the receiver amplification cap
+    refused      receiver-tau-looser  [public verifier]
+                 receiver tau 2.479 is looser than the anchor's
+    ...
+  as registry-writer:
+    refused      wrong-signer  [public verifier]
+                 no confinement statement for sha256:13907286153f... signed by a trusted identity (no signature by a pinned key
+    ...
+  as serving-insider:
+    denied       forged-verdict  [API admission policy]
+                 inferenceservices.serving.kserve.io \
+    ...
+    denied       nobody-else-acts-as-the-verifier  [API authorization (RBAC)]
+                 denied: all 16 access reviews
+    refused      after-admission  [consumer guard]
+                 layer 0: served (A, C, rho) do not open the commitment
 
+  not run in this configuration: write-typed-admitted, blind-write, replay-edit
+
+  adapter:      oci://image-registry.openshift-image-registry.svc:5000/sg-publisher/serveguard-adapter@sha256:17723f76...
+  VSA:          admitted for oci://.../serveguard-adapter@sha256:17723f76... (certificate verified; VSA issued)
+  levels:       SERVEGUARD_CONFINEMENT_V1, SERVEGUARD_COMPOSITION_V1
+  receiver:     detector 9a58d7fc... (4/4 receiver stories as expected)
+  caps:         beta 4.0, gamma 16.0
+  trust anchor: 01000246cc0389f1dc1928568f87fa0966a247297fdf04288522f2e830a96be2 (operator-signed)
 ============================================================
 ```
 
-A story passes when its verdict equals its expected verdict. Any other story is
-marked `(expected ...)`, the header says how many were not as expected, and the
-playbook fails after printing the banner. If the `stories` role fails itself, the
-banner still prints whatever it recorded. For what each story proves, read the
-serveguard chapter.
+In this run the admission-policy lines showed only `inferenceservices.serving.kserve.io \`:
+kubernetes.core quotes the API body as a Python bytes literal, which the 0.4.0 reason
+formatter did not unquote. Fixed after the run (serveguard `384ca6e1`); in the gpu and
+gpu+receiver runs later that day (certified bf16 path, every story as expected) the line reads
+as the policy's message, here `only the public verifier (system:serviceaccount:sg-verifier:serveguard-verifier)
+may create a KServe serving object here or change its spec, labels or annotations (the
+ServeGuard verdict among them)`. Reasons are cut at 120 characters. The story table with
+each story's attempt, persona and deciding layer is in the collection's README (*Personas:
+who acts, and the story table*).
+
+`beta` and `gamma` are the anchor's caps on `||B_s||_2` and `||B_s C||_2`; the VSA is the
+verifier's signed SLSA verification summary for the adapter digest; its levels are explained
+in the collection's README (*What the VSA levels mean*).
+
+A story passes when its verdict equals its expected verdict and the expected component
+decided it. Any other story is marked `(expected ...)`, the header says how many were not as
+expected, and the playbook fails after printing the banner. If the `stories` role fails
+itself, the banner still prints whatever it recorded.
 
 ### 8. Teardown
 

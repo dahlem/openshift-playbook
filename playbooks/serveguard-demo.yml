@@ -35,6 +35,9 @@
         file: "{{ versions_file }}"
         name: versions
 
+    - name: The scenario's images are pinned by digest (before anything is created)
+      ansible.builtin.include_role: { name: serveguard_checks, tasks_from: pre_images }
+
     - name: Log in
       ansible.builtin.include_role:
         name: login
