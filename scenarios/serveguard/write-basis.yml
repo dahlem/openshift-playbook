@@ -1,0 +1,15 @@
+---
+# ServeGuard: declare a write basis at every protected layer. Compose AFTER cpu.yml or
+# gpu.yml; NOT with receiver.yml (a trust anchor that declares write bases names the
+# observation, not a detector, and the collection refuses the pair at render):
+#   ansible-playbook playbooks/serveguard-demo.yml -e @scenarios/serveguard/cpu.yml \
+#     -e @scenarios/serveguard/write-basis.yml --ask-vault-pass
+#
+# Core's write-gain compiler picks 8 value directions per key/value head (the width the
+# collection's Makefile demo uses). The publisher ships the write-typed projection U D of
+# the learned B, the guard checks B = U D exactly, and the stories role adds
+# write-typed-admitted and blind-write. The policy, and so the anchor digest, changes: an
+# anchor pinned without a write basis is a CONFLICT in the preflight unless
+# serveguard_overrides.trust_anchor is set.
+# Offline only so far (make local-stories-synthetic WRITE_WIDTH=2); not yet run on a cluster.
+serveguard_write_width: "8"

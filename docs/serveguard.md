@@ -573,6 +573,26 @@ both and fails on a non-positive value. The banner shows them.
 `serveguard.dahlem.github.io/`; `serveguard.io/` is gone. A URL with slashes is
 not a valid Kubernetes prefix. This repository matches that prefix everywhere.
 
+### Declared write basis and compiled floor (optional)
+
+`-e @scenarios/serveguard/write-basis.yml` declares a write basis of 8 directions per
+key/value head at every protected layer (`serveguard_write_width`). The publisher ships the
+write-typed projection `U D`, the guard checks `B = U D` exactly, and the stories role adds
+`write-typed-admitted` (admitted) and `blind-write` (refused by the guard only: the
+certificate binds `B` by digest, so the public verifier admits it). It does not compose with
+`receiver.yml`: the collection refuses a trust anchor that declares both write bases and a
+detector.
+
+`-e @scenarios/serveguard/compiled-floor.yml` makes the anchor version 2 with the compiled
+floor required: the guard certifies `‖V₀ P_ker(M)‖₂` at every protected layer and records
+the bound in its verdict. No maximum is set, so no story changes; the floor is the base's,
+so a maximum below it would refuse every adapter alike. It composes with `receiver.yml`
+and `write-basis.yml`.
+
+Both change the anchor digest, so a pinned anchor is a `CONFLICT` unless
+`serveguard_overrides.trust_anchor` is set. Both render offline with the collection
+(checked 2026-12-16, cpu and gpu); neither has run on a cluster.
+
 ### Receiver composition certificate (optional)
 
 With `-e @scenarios/serveguard/receiver.yml`, the anchor requires a receiver.
@@ -800,8 +820,10 @@ default, set `serveguard.rhoai_channel: stable-3.6` in `versions.yml`.
 | `serveguard_srs_path` / `serveguard_srs_sha256` | unset (required) / kzg19 `d1a1655b…204d` (collection) | the approved KZG SRS on the controller and its SHA-256 |
 | `serveguard_max_write_norm` / `serveguard_max_typed_gain` | 4.0 / 16.0 (collection) | the anchor's caps β and γ |
 | `serveguard_receiver_required` / `serveguard_receiver_descriptor` | `false` / `""` (collection); `scenarios/serveguard/receiver.yml` sets `true` / `evidence/receiver-smollm2.json` | the receiver composition certificate |
+| `serveguard_write_width` | `""` (collection); `scenarios/serveguard/write-basis.yml` sets `"8"` | a declared write basis per protected layer; adds the write stories; not with the receiver |
+| `serveguard_require_compiled_floor` / `serveguard_compiled_floor_max` | `false` / `""` (collection); `scenarios/serveguard/compiled-floor.yml` sets `true` | trust anchor v2: the guard certifies and records the compiled floor (with a max, refuses above it) |
 | `serveguard_overrides` | `{}` (collection) | e.g. `{trust_anchor: true}` to replace a pinned anchor |
-| `serveguard_repo_dir` / `serveguard_cli` | sibling `../serveguard`, `uv run --project ...` | where the collection builds the receiver from, and its CLI |
+| `serveguard_repo_dir` / `serveguard_cli` | sibling `../serveguard`, `uv run --project ...` | where the collection builds the tool image from, and its CLI |
 | `serveguard_allow_cluster_version` | `false` | accept a cluster outside the range |
 | `serveguard_signing_mode` / `serveguard_enforcer` | collection default `keypair` / `vap` (scenario mode files) | supply-chain mode |
 | `serveguard_quay` | `{}` | QuayRegistry to check as the registry |
