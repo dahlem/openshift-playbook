@@ -2,7 +2,7 @@
 - name: The desired ClusterImagePolicy spec
   ansible.builtin.set_fact:
     _sg_cip_spec:
-      scopes: ["{{ _sg_registry_host }}/{{ _sg_workload.verifier_namespace | default('sg-verifier') }}/serveguard-receiver"]
+      scopes: ["{{ _sg_registry_host }}/{{ _sg_workload.verifier_namespace | default('sg-verifier') }}/serveguard-tools"]
       policy:
         rootOfTrust:
           policyType: PublicKey
@@ -21,7 +21,7 @@
            'ga': versions.serveguard.requirements.cluster_image_policy_ga,
            'allow_tp': serveguard_allow_cip_tech_preview | bool,
            'mode': _sg_workload.signing_mode | default('keypair'),
-           'key_path': serveguard_receiver_image_public_key,
+           'key_path': serveguard_tool_image_public_key,
            'desired_spec': _sg_cip_spec,
            'name': serveguard_cip_name }) }}
 

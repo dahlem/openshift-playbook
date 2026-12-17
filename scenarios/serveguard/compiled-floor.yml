@@ -1,0 +1,14 @@
+---
+# ServeGuard: trust anchor v2 with the compiled-floor requirement. Compose AFTER cpu.yml
+# or gpu.yml (receiver.yml and write-basis.yml compose with it):
+#   ansible-playbook playbooks/serveguard-demo.yml -e @scenarios/serveguard/cpu.yml \
+#     -e @scenarios/serveguard/compiled-floor.yml --ask-vault-pass
+#
+# The guard certifies core's compiled floor ||V0 P_ker(M)||_2 at every protected layer and
+# records the certified upper bound in its verdict. No maximum is set: a bound would refuse
+# every adapter on this base alike (the floor is the base's, not the adapter's), so the
+# stories are unchanged; set serveguard_compiled_floor_max: "n/d" to enforce one. The
+# anchor becomes version 2, so its digest changes: an anchor pinned as v1 is a CONFLICT
+# in the preflight unless serveguard_overrides.trust_anchor is set.
+# Ran on ddahlem-compute 2026-12-16 with cpu.yml and write-basis.yml: every story as expected.
+serveguard_require_compiled_floor: true

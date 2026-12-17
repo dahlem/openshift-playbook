@@ -64,7 +64,7 @@ batch_workflow_operator_channel: stable
 batch_workflow_namespace: batch-experiments
 
 # ServeGuard OpenShift AI demo (playbooks/serveguard-demo*.yml, scenarios/serveguard/)
-# The workload (trust anchor, receiver image, publisher, public verifier, serving
+# The workload (trust anchor, tool image, publisher, public verifier, serving
 # consumer, stories; the paper's trust model) is the
 # serveguard.openshift_ai collection; its role defaults are the single source of
 # the workload's settings and resource requests. Nothing here restates them: the
@@ -78,14 +78,14 @@ serveguard_workload_vars:
   predictor_cpu: serveguard_predictor_cpu            # collection default "4"
   predictor_memory: serveguard_predictor_memory      # collection default "8Gi"
   namespace: serveguard_namespace
-  receiver_image: serveguard_image                   # "" = in-cluster build -> internal registry
+  tool_image: serveguard_image                   # "" = in-cluster build -> internal registry
   storage_class: serveguard_storage_class            # "" = the cluster default
   store_access_mode: serveguard_store_access_mode
   publisher_namespace: serveguard_publisher_namespace  # sg-publisher
   verifier_namespace: serveguard_verifier_namespace    # sg-verifier
   # Other workloads: serveguard_<workload>_cpu / _memory
-  build_cpu: serveguard_receiver_build_cpu           # receiver image build
-  build_memory: serveguard_receiver_build_memory
+  build_cpu: serveguard_tools_build_cpu           # tool image build
+  build_memory: serveguard_tools_build_memory
   job_cpu: serveguard_job_cpu                        # fetch-base, loaders, story prepare Jobs
   job_memory: serveguard_job_memory
   guard_cpu: serveguard_guard_cpu                    # guard init-container of the predictor
@@ -123,7 +123,7 @@ serveguard_workload_vars:
 # These must be in the collection's defaults (or overridden); the rest are optional.
 serveguard_workload_required: [predictor_cpu, predictor_memory, publish_cpu, publish_memory, approve_cpu, approve_memory]
 # Environment bindings the collection needs from this checkout layout (not workload
-# defaults): the serveguard checkout (receiver_image builds from it) and its CLI.
+# defaults): the serveguard checkout (tool_image builds from it) and its CLI.
 serveguard_repo_dir: "{{ (playbook_dir ~ '/../../serveguard') | realpath }}"
 serveguard_cli: "uv run --project {{ serveguard_repo_dir }}/integrations/openshift-ai --frozen serveguard-openshift-ai"
 # The approved KZG SRS file is site-specific: set serveguard_srs_path in
@@ -145,11 +145,11 @@ serveguard_allow_existing_kyverno: false     # use a Kyverno not installed by th
 serveguard_allow_securesign_update: false    # add our OIDC issuer to an existing Securesign
 # Optional Red Hat Quay as the registry (not installed here): the QuayRegistry CR to check.
 serveguard_quay: {}                          # e.g. { namespace: quay, name: registry }
-# Optional ClusterImagePolicy pinning the receiver image's signature (GA in 4.20).
+# Optional ClusterImagePolicy pinning the tool image's signature (GA in 4.20).
 serveguard_cluster_image_policy: false
-serveguard_receiver_image_public_key: ""     # PEM the receiver image is signed with (PublicKey root)
+serveguard_tool_image_public_key: ""     # PEM the tool image is signed with (PublicKey root)
 serveguard_allow_cip_tech_preview: false     # allow it on 4.19 (Tech Preview)
-serveguard_cip_name: serveguard-receiver
+serveguard_cip_name: serveguard-tools
 # Platform-side sizing (not workload settings):
 serveguard_min_node_ephemeral: 30Gi          # vLLM image + model on the predictor's node
 # Estimated per-node system reservation + daemonsets, for the plan check before

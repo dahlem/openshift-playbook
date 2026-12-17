@@ -156,8 +156,8 @@ mode**, plus cert-manager, its only dependency. There is no Serverless or Servic
 Mesh. The playbooks then run the workload from the `serveguard.openshift_ai`
 collection (`requirements.yml`, or `requirements-dev.yml` for a sibling
 `../serveguard` checkout). Use `requirements-dev.yml` until the serveguard branch
-`serveguard/personas` (collection 0.4.0) is merged into serveguard `main`. The collection's roles are
-`preflight`, `trust_anchor`, `receiver_image`, `publisher`, `public_verifier`,
+`serveguard/open-items` (collection 0.5.0) is merged into serveguard `main`. The collection's roles are
+`preflight`, `trust_anchor`, `tool_image`, `publisher`, `public_verifier`,
 `serving_consumer` and `stories`, and the playbooks print each story's verdict:
 
 ```bash

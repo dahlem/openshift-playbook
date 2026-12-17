@@ -18,7 +18,7 @@ under it and runs the collection's roles:
 | Operators | this repo (`operators`) | cert-manager, RHOAI (`rhods-operator`), and NFD + NVIDIA GPU for `gpu.yml` |
 | DataScienceCluster | this repo (`ai_platform`, `ai_platform_mode: standard`) | DSC v2, `kserve` Managed (NIM Removed), every other component Removed |
 | Registry, StorageClass, cluster capacity checks | this repo (`serveguard_checks`) | read-only; the workload's requests come from the collection's role defaults |
-| Workload | `serveguard.openshift_ai`, in its `playbooks/demo.yml` order: `preflight` -> `trust_anchor` -> `receiver_image` -> `serving_consumer` (prepare) -> `public_verifier` (approve) -> `publisher` -> `public_verifier` (admit) -> `serving_consumer` (serve) -> `stories`; `teardown` | trust anchor, receiver build into the internal registry, publisher, public verifier (admission), serving consumer, stories, each with its own pre/postconditions |
+| Workload | `serveguard.openshift_ai`, in its `playbooks/demo.yml` order: `preflight` -> `trust_anchor` -> `tool_image` -> `serving_consumer` (prepare) -> `public_verifier` (approve) -> `publisher` -> `public_verifier` (admit) -> `serving_consumer` (serve) -> `stories`; `teardown` | trust anchor, receiver build into the internal registry, publisher, public verifier (admission), serving consumer, stories, each with its own pre/postconditions |
 | Admission policy | `serveguard.openshift_ai` | `ValidatingAdmissionPolicy serveguard-admitted-adapters-<namespace>` |
 
 The playbooks never run the integration's environment setup (`make env-up`). Do not
@@ -88,7 +88,7 @@ Wall-clock time from an empty account, expected:
 | Serving pool node Ready | 5 to 10 min |
 | cert-manager + RHOAI + DSC Ready | 10 to 15 min |
 | GPU stack (NFD, driver build) - `gpu.yml` only | 10 to 20 min |
-| workload: trust anchor, receiver image build, publisher, public verifier, serving consumer (vLLM image pull) | 20 to 30 min |
+| workload: trust anchor, tool image build, publisher, public verifier, serving consumer (vLLM image pull) | 20 to 30 min |
 | workload: stories | 10 to 15 min |
 | **Total** | **about 75 to 110 min** |
 
@@ -108,7 +108,7 @@ Workstation:
 | `serveguard.openshift_ai` collection | from `requirements.yml` (git) or `requirements-dev.yml` (sibling checkout) | the workload; its `preflight` role checks its own tools |
 | `uv` | current | runs the collection's CLI from the checkout (`serveguard_cli`) |
 
-No container engine is needed: the receiver image is built in the cluster.
+No container engine is needed: the tool image is built in the cluster.
 
 Accounts and credentials:
 
@@ -144,10 +144,10 @@ ansible-galaxy collection install -r requirements.yml       # includes serveguar
 `https://github.com/dahlem/serveguard.git#/integrations/openshift-ai/ansible`
 (branch `main`).
 
-> **Note:** serveguard `main` carries collection 0.1.0; this repository requires
-> `versions.yml` `collection_min` (0.4.0), which is on the serveguard branch
-> `serveguard/personas` until it is merged. Until then the preflight reports
-> `< required 0.4.0` for the git source. Use a checkout of that branch:
+> **Note:** serveguard `main` carries collection 0.4.0; this repository requires
+> `versions.yml` `collection_min` (0.5.0), which is on the serveguard branch
+> `serveguard/open-items` until it is merged. Until then the preflight reports
+> `< required 0.5.0` for the git source. Use a checkout of that branch:
 
 To work against a local checkout instead:
 
@@ -249,10 +249,13 @@ Platform steps run as *pre → step → post* (`playbooks/includes/serveguard-de
    `Ready` with the required component states.
 8. The registry, StorageClass and capacity checks for the workload.
 9. The workload (`playbooks/includes/serveguard-demo-workload.yml`): the
-   collection's roles in the order of its own `playbooks/demo.yml`:
+   collection's roles in the order of its own `playbooks/demo.yml`. Each role's
+   precondition, postcondition, skip and conflict rule are in the collection's README,
+   *Roles* (installed at `collections/ansible_collections/serveguard/openshift_ai/README.md`);
+   this list gives only the order:
    1. `preflight`
    2. `trust_anchor`
-   3. `receiver_image`
+   3. `tool_image`
    4. `serving_consumer` `tasks_from: prepare`. With `gpu.yml` this ends with the kernel
       qualification Job (`serveguard-qualify-kernels`): vLLM's own LoRA kernels, in the
       pinned CUDA image on the pool's GPU, are checked against the bounds core certifies for
@@ -570,6 +573,28 @@ both and fails on a non-positive value. The banner shows them.
 `serveguard.dahlem.github.io/`; `serveguard.io/` is gone. A URL with slashes is
 not a valid Kubernetes prefix. This repository matches that prefix everywhere.
 
+### Declared write basis and compiled floor (optional)
+
+`-e @scenarios/serveguard/write-basis.yml` declares a write basis of 8 directions per
+key/value head at every protected layer (`serveguard_write_width`). The publisher ships the
+write-typed projection `U D`, the guard checks `B = U D` exactly, and the stories role adds
+`write-typed-admitted` (admitted) and `blind-write` (refused by the guard only: the
+certificate binds `B` by digest, so the public verifier admits it). It does not compose with
+`receiver.yml`: the collection refuses a trust anchor that declares both write bases and a
+detector.
+
+`-e @scenarios/serveguard/compiled-floor.yml` makes the anchor version 2 with the compiled
+floor required: the guard certifies `‖V₀ P_ker(M)‖₂` at every protected layer and records
+the bound in its verdict. No maximum is set, so no story changes; the floor is the base's,
+so a maximum below it would refuse every adapter alike. It composes with `receiver.yml`
+and `write-basis.yml`.
+
+Both change the anchor digest, so a pinned anchor is a `CONFLICT` unless
+`serveguard_overrides.trust_anchor` is set. Both render offline with the collection
+(checked 2026-12-16, cpu and gpu). Both ran together on ddahlem-compute on 2026-12-16
+(cpu, collection 0.5.0): every story as expected, the write stories included, and the
+compiled floor certified.
+
 ### Receiver composition certificate (optional)
 
 With `-e @scenarios/serveguard/receiver.yml`, the anchor requires a receiver.
@@ -647,10 +672,10 @@ What each mode proves (given its signer is trusted; ADR-0001 §8):
 
 | # | Prerequisite | When | Pre (preflight row) | Install | Post |
 |---|--------------|------|---------------------|---------|------|
-| 1 | Registry | always | internal registry `Managed` with storage and a ready deployment, also when only the adapter (not the receiver image) uses it; the internal registry's OCI referrers support is unverified, so the collection uses the tag-schema fallback (`OK`); an external registry is `WARN` unless it is Quay. Optional Red Hat Quay: set `serveguard_quay: {namespace, name}`; requires QuayRegistry `currentVersion` >= 3.12 and `FEATURE_REFERRERS_API: true` in its config bundle (read without logging it). Quay is never installed | - | - |
+| 1 | Registry | always | internal registry `Managed` with storage and a ready deployment, also when only the adapter (not the tool image) uses it; the internal registry's OCI referrers support is unverified, so the collection uses the tag-schema fallback (`OK`); an external registry is `WARN` unless it is Quay. Optional Red Hat Quay: set `serveguard_quay: {namespace, name}`; requires QuayRegistry `currentVersion` >= 3.12 and `FEATURE_REFERRERS_API: true` in its config bundle (read without logging it). Quay is never installed | - | - |
 | 2 | Kyverno >= 1.12 | `serveguard_enforcer: kyverno` | `clusterpolicies.kyverno.io` from a Kyverno this playbook did not subscribe (for example Helm) is a `CONFLICT` unless `serveguard_allow_existing_kyverno=true`; version from the admission-controller image; catalog package and channel (`versions.yml` `operators.kyverno`) | OLM Subscription to Nirmata Enterprise for Kyverno (Red Hat Marketplace), then `serveguard_kyverno_instance` if given | CRD present, admission controller ready (bounded; diagnostics) |
 | 3 | RHTAS 1.3.x | `serveguard_signing_mode: keyless` | OpenShift in 4.16 <= v < 4.22 (RHTAS 1.3.6 supports 4.16–4.21, so `serveguard_openshift_range=article` with 4.22 fails); service-account issuer from `authentication.config.openshift.io/cluster` `spec.serviceAccountIssuer` (on ROSA HCP the cluster's OIDC config URL), or `serveguard_rhtas_oidc_issuer`; an existing `Securesign` that does not trust that issuer with `Type: kubernetes` is a `CONFLICT` unless `serveguard_allow_securesign_update=true` (adds it, keeps the others) | OLM Subscription `rhtas-operator`, then `Securesign` `securesign` in `trusted-artifact-signer` with Fulcio (issuer `Type: kubernetes`, client ID `serveguard_fulcio_audience`), Rekor, CTlog, Trillian and TUF | each component `Ready` (bounded; diagnostics); the Sigstore `ClientTrustConfig` exported to `serveguard_rhtas_trust_config_export` and passed to the collection as `serveguard_rhtas_trust_config`, with the issuer as `serveguard_rhtas_oidc_issuer` |
-| 4 | ClusterImagePolicy for the receiver image | `serveguard_cluster_image_policy: true` | OpenShift >= 4.20 (GA), or 4.19 with `serveguard_allow_cip_tech_preview=true`; `serveguard_receiver_image_public_key` present; an existing policy of the same name with another spec is a `CONFLICT`; `WARN`: support on ROSA HCP node pools is unverified; keyless roots (`FulcioCAWithRekor`) are not implemented here | `ClusterImagePolicy` `serveguard-receiver` (`PublicKey`, scope = the receiver image repository) | read back with the same spec |
+| 4 | ClusterImagePolicy for the tool image | `serveguard_cluster_image_policy: true` | OpenShift >= 4.20 (GA), or 4.19 with `serveguard_allow_cip_tech_preview=true`; `serveguard_tool_image_public_key` present; an existing policy of the same name with another spec is a `CONFLICT`; `WARN`: support on ROSA HCP node pools is unverified; keyless roots (`FulcioCAWithRekor`) are not implemented here | `ClusterImagePolicy` `serveguard-tools` (`PublicKey`, scope = the tool image repository) | read back with the same spec |
 
 **Key files.** The collection generates absent pairs in `serveguard_signing_keys_dir`
 (`<role>.key`, `<role>.pub`). It generates `operator` in every mode, plus
@@ -792,19 +817,21 @@ default, set `serveguard.rhoai_channel: stable-3.6` in `versions.yml`.
 | `serveguard_vllm_image` | `versions.serveguard.vllm_cpu_image` (scenario) | passed to the collection |
 | `serveguard_run_stories` | `true` | run the `stories` role |
 | `serveguard_predictor_cpu` / `serveguard_predictor_memory` | collection default (`"4"` / `8Gi`) | set only to override; the capacity checks follow |
-| `serveguard_namespace`, `serveguard_image`, `serveguard_storage_class`, `serveguard_store_access_mode`, `serveguard_<workload>_cpu`/`_memory` (`receiver_build`, `job`, `guard`) | collection defaults | read by the platform checks (`serveguard_workload_vars`); set only to override |
+| `serveguard_namespace`, `serveguard_image`, `serveguard_storage_class`, `serveguard_store_access_mode`, `serveguard_<workload>_cpu`/`_memory` (`tools_build`, `job`, `guard`) | collection defaults | read by the platform checks (`serveguard_workload_vars`); set only to override |
 | `serveguard_openshift_range` | `guide` | `guide`: 4.19.9 <= v < 4.21 (both sources); `article`: < 4.23 (4.21/4.22) |
 | `serveguard_srs_path` / `serveguard_srs_sha256` | unset (required) / kzg19 `d1a1655b…204d` (collection) | the approved KZG SRS on the controller and its SHA-256 |
 | `serveguard_max_write_norm` / `serveguard_max_typed_gain` | 4.0 / 16.0 (collection) | the anchor's caps β and γ |
 | `serveguard_receiver_required` / `serveguard_receiver_descriptor` | `false` / `""` (collection); `scenarios/serveguard/receiver.yml` sets `true` / `evidence/receiver-smollm2.json` | the receiver composition certificate |
+| `serveguard_write_width` | `""` (collection); `scenarios/serveguard/write-basis.yml` sets `"8"` | a declared write basis per protected layer; adds the write stories; not with the receiver |
+| `serveguard_require_compiled_floor` / `serveguard_compiled_floor_max` | `false` / `""` (collection); `scenarios/serveguard/compiled-floor.yml` sets `true` | trust anchor v2: the guard certifies and records the compiled floor (with a max, refuses above it) |
 | `serveguard_overrides` | `{}` (collection) | e.g. `{trust_anchor: true}` to replace a pinned anchor |
-| `serveguard_repo_dir` / `serveguard_cli` | sibling `../serveguard`, `uv run --project ...` | where the collection builds the receiver from, and its CLI |
+| `serveguard_repo_dir` / `serveguard_cli` | sibling `../serveguard`, `uv run --project ...` | where the collection builds the tool image from, and its CLI |
 | `serveguard_allow_cluster_version` | `false` | accept a cluster outside the range |
 | `serveguard_signing_mode` / `serveguard_enforcer` | collection default `keypair` / `vap` (scenario mode files) | supply-chain mode |
 | `serveguard_quay` | `{}` | QuayRegistry to check as the registry |
 | `serveguard_kyverno_instance` / `serveguard_allow_existing_kyverno` | `{}` / `false` | Kyverno instance manifest; accept a foreign Kyverno |
 | `serveguard_allow_securesign_update` | `false` | add the cluster issuer to an existing `Securesign` |
-| `serveguard_cluster_image_policy` / `serveguard_receiver_image_public_key` / `serveguard_allow_cip_tech_preview` | `false` / `""` / `false` | receiver-image ClusterImagePolicy |
+| `serveguard_cluster_image_policy` / `serveguard_tool_image_public_key` / `serveguard_allow_cip_tech_preview` | `false` / `""` / `false` | tool-image ClusterImagePolicy |
 | `serveguard_allow_pool_mismatch` | `false` | use an existing pool whose spec differs, as is |
 | `serveguard_allow_channel_change` | `false` | move an existing Subscription to the requested channel |
 | `serveguard_allow_dsc_update` | `false` | change component states of an existing DSC |

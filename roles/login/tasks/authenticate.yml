@@ -62,16 +62,24 @@
   changed_when: false
   failed_when: false
 
+# The cluster this play is for: ROSA's API URL, else the configured one. A session counts
+# only when oc's server is exactly that URL (a substring would accept ...:4430 for ...:443,
+# or another cluster whose name extends this one's); with no URL known, none counts.
+- name: Expected API URL
+  ansible.builtin.set_fact:
+    _login_expected_api: >-
+      {{ (((_rosa_api_check.stdout | from_json).api.url | default(''))
+           if _rosa_api_check.rc == 0 else '') or login_cluster_api_url | default('') }}
+
 - name: Determine if oc is logged in to correct cluster
   ansible.builtin.set_fact:
     _oc_check:
       rc: >-
-        {{ 0 if (_oc_auth_check.rc == 0 and (
-             (_rosa_api_check.rc == 0
-              and (_rosa_api_check.stdout | from_json).api.url | default('') | length > 0
-              and (_rosa_api_check.stdout | from_json).api.url in (_oc_server_check.stdout | default('')))
-             or (login_cluster_api_url | length > 0
-                 and login_cluster_api_url in (_oc_server_check.stdout | default(''))))) else 1 }}
+        {{ 0 if (_oc_auth_check.rc == 0
+                 and _login_expected_api | trim | length > 0
+                 and (_oc_server_check.stdout | default('') | trim | regex_replace('/+$', ''))
+                     == (_login_expected_api | trim | regex_replace('/+$', ''))) else 1 }}
+      server: "{{ _oc_server_check.stdout | default('') | trim }}"
 
 - name: Try stored credentials
   when:
@@ -90,10 +98,26 @@
       failed_when: false
       no_log: true
 
+    # A successful login proves only that the stored credentials work somewhere: accept it
+    # only when the session is now on this play's cluster.
+    - name: Read the server after the stored login
+      ansible.builtin.command: oc whoami --show-server
+      register: _oc_stored_server
+      changed_when: false
+      failed_when: false
+      when: _oc_stored_login.rc == 0
+
     - name: Update oc check from stored login
       ansible.builtin.set_fact:
-        _oc_check: "{{ _oc_check | combine({'rc': _oc_stored_login.rc}) }}"
-      when: _oc_stored_login.rc == 0
+        _oc_check:
+          rc: 0
+          server: "{{ _oc_stored_server.stdout | trim }}"
+      when:
+        - _oc_stored_login.rc == 0
+        - _oc_stored_server.rc == 0
+        - _login_expected_api | trim | length > 0
+        - (_oc_stored_server.stdout | trim | regex_replace('/+$', ''))
+          == (_login_expected_api | trim | regex_replace('/+$', ''))
 
 - name: Check if cluster exists
   ansible.builtin.command: rosa describe cluster --cluster={{ rosa_cluster_name }} -o json

@@ -13,16 +13,16 @@ cases:
   - name: collection defaults are the requests
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_job_cpu: 500m, serveguard_job_memory: 1Gi,
                   serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi, serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi }
       overrides: {}
-    expect: { blocking: false, status: { serveguard_predictor_cpu: ok, serveguard_receiver_build_cpu: warn }, detail: ["4 (collection default)"] }
+    expect: { blocking: false, status: { serveguard_predictor_cpu: ok, serveguard_tools_build_cpu: warn }, detail: ["4 (collection default)"] }
 
   - name: a scenario override wins and is reported as passed through
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi }
       overrides: { serveguard_predictor_cpu: "6" }
@@ -35,7 +35,7 @@ cases:
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi }
       overrides: {}
-    expect: { blocking: true, status: { serveguard.openshift_ai: fail }, detail: ["< required 0.4.0"] }
+    expect: { blocking: true, status: { serveguard.openshift_ai: fail }, detail: ["< required 0.5.0"] }
 
   - name: collection not installed -> fail with the install command
     step: workload
@@ -258,7 +258,7 @@ cases:
   - name: caps beta and gamma from the collection
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi, serveguard_max_write_norm: 4.0, serveguard_max_typed_gain: 16.0 }
       overrides: {}
@@ -267,7 +267,7 @@ cases:
   - name: a non-positive gamma -> fail
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi, serveguard_max_write_norm: 4.0, serveguard_max_typed_gain: 16.0 }
       overrides: { serveguard_max_typed_gain: 0 }
@@ -276,7 +276,7 @@ cases:
   - name: the github.com URI base (collection default) -> no placeholder warning
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi, serveguard_signing_mode: keypair,
                   serveguard_attestation_uri_base: "https://github.com/dahlem/serveguard/attestation" }
@@ -471,20 +471,20 @@ cases:
 
   - name: ClusterImagePolicy on 4.20 with a key -> create
     step: image_policy
-    vars: { serveguard_cluster_image_policy: true, serveguard_receiver_image_public_key: /k/receiver.pub }
+    vars: { serveguard_cluster_image_policy: true, serveguard_tool_image_public_key: /k/receiver.pub }
     raw: { existing: null, key_exists: true, key_data: "S0VZ" }
     expect: { action: create, blocking: false, status: { OpenShift version: ok, ROSA HCP: warn } }
 
   - name: ClusterImagePolicy on 4.19 -> fail unless Tech Preview is allowed
     step: image_policy
-    vars: { serveguard_cluster_image_policy: true, serveguard_receiver_image_public_key: /k/receiver.pub }
+    vars: { serveguard_cluster_image_policy: true, serveguard_tool_image_public_key: /k/receiver.pub }
     facts: { _sg_versions: { version: "4.19.20" } }
     raw: { existing: null, key_exists: true, key_data: "S0VZ" }
     expect: { action: none, blocking: true, status: { OpenShift version: fail } }
 
   - name: ClusterImagePolicy on 4.19 with the Tech Preview override
     step: image_policy
-    vars: { serveguard_cluster_image_policy: true, serveguard_receiver_image_public_key: /k/receiver.pub, serveguard_allow_cip_tech_preview: true }
+    vars: { serveguard_cluster_image_policy: true, serveguard_tool_image_public_key: /k/receiver.pub, serveguard_allow_cip_tech_preview: true }
     facts: { _sg_versions: { version: "4.19.20" } }
     raw: { existing: null, key_exists: true, key_data: "S0VZ" }
     expect: { action: create, blocking: false, status: { OpenShift version: override } }
@@ -492,15 +492,15 @@ cases:
   - name: ClusterImagePolicy with keyless -> not implemented (PublicKey only)
     step: image_policy
     workload: { signing_mode: keyless }
-    vars: { serveguard_cluster_image_policy: true, serveguard_receiver_image_public_key: /k/receiver.pub }
+    vars: { serveguard_cluster_image_policy: true, serveguard_tool_image_public_key: /k/receiver.pub }
     raw: { existing: null, key_exists: true, key_data: "S0VZ" }
     expect: { action: none, blocking: true, status: { root of trust: fail } }
 
   - name: an existing ClusterImagePolicy with another spec -> conflict
     step: image_policy
-    vars: { serveguard_cluster_image_policy: true, serveguard_receiver_image_public_key: /k/receiver.pub }
+    vars: { serveguard_cluster_image_policy: true, serveguard_tool_image_public_key: /k/receiver.pub }
     raw: { existing: { spec: { scopes: [quay.io/other] } }, key_exists: true, key_data: "S0VZ" }
-    expect: { action: none, blocking: true, status: { serveguard-receiver: conflict } }
+    expect: { action: none, blocking: true, status: { serveguard-tools: conflict } }
 
   - name: internal registry -> referrers unverified, tag-schema fallback
     step: registry
@@ -523,13 +523,13 @@ cases:
 
   - name: external registry not checked -> warn
     step: registry
-    workload: { registry: registry.example.com, receiver_image: quay.io/me/r:1 }
+    workload: { registry: registry.example.com, tool_image: quay.io/me/r:1 }
     raw: { cluster_reachable: true, config: "{{ fx['registry-removed'] }}", deployment: null, quay: { registry: null, referrers: null } }
     expect: { blocking: false, status: { OCI referrers: warn, internal registry: n/a } }
 
-  - name: internal registry Removed while it holds the adapters -> fail even with an external receiver image
+  - name: internal registry Removed while it holds the adapters -> fail even with an external tool image
     step: registry
-    workload: { receiver_image: quay.io/me/r:1 }
+    workload: { tool_image: quay.io/me/r:1 }
     raw: { cluster_reachable: true, config: "{{ fx['registry-removed'] }}", deployment: null, quay: { registry: null, referrers: null } }
     expect: { blocking: true, status: { managementState: fail } }
 
@@ -546,7 +546,7 @@ cases:
   - name: a supply-chain collection with the placeholder URI base -> WARN
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi, serveguard_signing_mode: keypair, serveguard_enforcer: vap,
                   serveguard_attestation_uri_base: "https://serveguard.invalid/attestation" }
@@ -557,7 +557,7 @@ cases:
   - name: an owned URI base -> no warning
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi, serveguard_signing_mode: keypair }
       overrides: { serveguard_attestation_uri_base: "https://attest.example.org/serveguard" }
@@ -566,7 +566,7 @@ cases:
   - name: a collection predating ADR-0001 -> supply_chain false
     step: workload
     raw:
-      collection: { name: serveguard.openshift_ai, version: "0.4.0", path: /c/serveguard/openshift_ai }
+      collection: { name: serveguard.openshift_ai, version: "0.5.0", path: /c/serveguard/openshift_ai }
       defaults: { serveguard_predictor_cpu: "4", serveguard_predictor_memory: 8Gi, serveguard_publish_cpu: "4", serveguard_publish_memory: 16Gi,
                   serveguard_approve_cpu: "4", serveguard_approve_memory: 16Gi }
       overrides: {}
@@ -875,9 +875,9 @@ cases:
     raw: { cluster_reachable: true, config: "{{ fx['registry-removed'] }}", deployment: null }
     expect: { blocking: true, status: { managementState: fail } }
 
-  - name: internal registry not needed with an external receiver image and adapter registry
+  - name: internal registry not needed with an external tool image and adapter registry
     step: registry
-    workload: { receiver_image: "quay.io/me/serveguard-receiver:1", registry: registry.example.com }
+    workload: { tool_image: "quay.io/me/serveguard-tools:1", registry: registry.example.com }
     raw: { cluster_reachable: true, config: "{{ fx['registry-removed'] }}", deployment: null }
     expect: { blocking: false, status: { "internal registry": n/a } }
 

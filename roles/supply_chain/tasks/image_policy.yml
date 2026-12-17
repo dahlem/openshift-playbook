@@ -1,5 +1,5 @@
 ---
-# Optional ClusterImagePolicy for the receiver image's signature (GA in 4.20).
+# Optional ClusterImagePolicy for the tool image's signature (GA in 4.20).
 # Precondition (pre_image_policy): version, key, no conflicting policy. It covers
 # images at CRI-O pull, never the adapter (the guard verifies the adapter's VSA).
 - name: Create the ClusterImagePolicy

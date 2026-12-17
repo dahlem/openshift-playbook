@@ -1,7 +1,8 @@
 ---
 # Offline: the login role never deletes or recreates the ROSA cluster-admin user when
 # login_rotate_admin is false (shared clusters), and it accepts an oc session on the
-# configured API URL even when `rosa describe cluster` fails. aws, ocm, rosa and oc are
+# configured API URL even when `rosa describe cluster` fails, but never a session (or a stored
+# login) on another cluster, nor a server URL that only contains this one's. aws, ocm, rosa and oc are
 # stubs on PATH that record every call.
 - name: Login role on a shared cluster (offline)
   hosts: localhost
@@ -90,6 +91,23 @@
           - _oc_check.rc | int == 0
           - "'admin' not in (calls2.content | b64decode | regex_findall('rosa (?:create|delete) admin') | join)"
           - "'oc login' not in (calls2.content | b64decode)"
+
+    - name: "Cases 3-5: a session on another cluster never counts as this one"
+      ansible.builtin.include_tasks: _login_other_cluster.yml
+      loop:
+        - { name: another cluster, oc: ok, rosa: ok, server: "https://api.other-c.example:443" }
+        - { name: a URL extending this one, oc: ok, rosa: fail, server: "{{ url }}0" }
+        - { name: stored login to another cluster, oc: fail, rosa: ok, stored: "https://api.other-c.example:443",
+            server: "https://api.other-c.example:443" }
+      loop_control: { loop_var: case, label: "{{ case.name }}" }
+
+    - name: Each was refused, and no admin was touched
+      ansible.builtin.assert:
+        that:
+          - "other == ['another cluster: refused', 'a URL extending this one: refused', 'stored login to another cluster: refused']"
+          - "'rosa create admin' not in lookup('ansible.builtin.file', stubs.path ~ '/calls.log')"
+          - "'rosa delete admin' not in lookup('ansible.builtin.file', stubs.path ~ '/calls.log')"
+        fail_msg: "{{ other }}"
 
     - name: Remove the stubs
       ansible.builtin.file: { path: "{{ stubs.path }}", state: absent }

@@ -21,9 +21,9 @@
     tasks_from: assert_supply_chain
   vars:
     _sg_stage: trust_anchor
-- name: Receiver image
+- name: Tool image
   ansible.builtin.include_role:
-    name: serveguard.openshift_ai.receiver_image
+    name: serveguard.openshift_ai.tool_image
 
 - name: Serving consumer domain (before publication)
   ansible.builtin.include_role:
