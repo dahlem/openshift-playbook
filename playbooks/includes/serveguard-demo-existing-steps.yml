@@ -37,7 +37,13 @@
 - name: Create the demo's namespaces with their quotas
   when:
     - not (serveguard_existing_platform_preflight_only | default(false) | bool)
-    - serveguard_namespace_quotas | default({}) | length > 0
+    - _sg_quotas | length > 0
+  vars:
+    # The private path's receiver namespace gets its quota only when the private path runs.
+    _sg_quotas: >-
+      {{ serveguard_namespace_quotas | default({})
+         | combine((serveguard_private_namespace_quota | default({}))
+                   if (serveguard_private_path | default(false) | bool) else {}) }}
   block:
     - name: Namespaces
       kubernetes.core.k8s:
@@ -48,7 +54,7 @@
           metadata:
             name: "{{ item.key }}"
             labels: { app.kubernetes.io/part-of: serveguard-demo }
-      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop: "{{ _sg_quotas | dict2items }}"
       loop_control: { label: "{{ item.key }}" }
 
     - name: Quotas
@@ -59,7 +65,7 @@
           kind: ResourceQuota
           metadata: { name: serveguard-quota, namespace: "{{ item.key }}" }
           spec: { hard: "{{ item.value }}" }
-      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop: "{{ _sg_quotas | dict2items }}"
       loop_control: { label: "{{ item.key }}: {{ item.value }}" }
 
     # A quota on requests.cpu/memory rejects pods that set none (builds); give them a default.
@@ -74,7 +80,7 @@
             limits:
               - type: Container
                 defaultRequest: "{{ serveguard_namespace_default_requests }}"
-      loop: "{{ serveguard_namespace_quotas | dict2items }}"
+      loop: "{{ _sg_quotas | dict2items }}"
       loop_control: { label: "{{ item.key }}" }
       when: serveguard_namespace_default_requests | default({}) | length > 0
 

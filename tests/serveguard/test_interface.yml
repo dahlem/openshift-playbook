@@ -94,11 +94,16 @@
         quiet: true
       loop: "{{ _includes | unique }}"
 
-    # Ours = demo.yml's order, plus one re-observation (serve) after the stories.
+    # Ours = demo.yml's order, plus one re-observation (serve) right after the stories.
     - name: The workload runs the collection's demo order
       ansible.builtin.assert:
-        that: _includes | reject('search', '^teardown/') | list == _demo_order + ['serving_consumer/tasks/serve']
+        that:
+          - _ours[_at + 1] == 'serving_consumer/tasks/serve'
+          - _ours[:_at + 1] + _ours[_at + 2:] == _demo_order
         fail_msg: "ours {{ _includes }} vs demo.yml {{ _demo_order }}"
+      vars:
+        _ours: "{{ _includes | reject('search', '^teardown/') | list }}"
+        _at: "{{ _ours.index('stories/tasks/main') }}"
 
     # The facts assert_supply_chain.yml / assert_serving.yml / stories_banner.yml read,
     # as the real roles set them (fact files, not prose).

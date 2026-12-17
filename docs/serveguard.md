@@ -595,6 +595,20 @@ Both change the anchor digest, so a pinned anchor is a `CONFLICT` unless
 (cpu, collection 0.5.0): every story as expected, the write stories included, and the
 compiled floor certified.
 
+### The seven-role private path (optional)
+
+`-e @scenarios/serveguard/cpu.yml -e @scenarios/serveguard/private-path.yml` runs the
+collection's `private_path` role instead of the Value path (`serveguard_value_path: false`):
+preflight, trust anchor (which now also applies the fourth domain, `sg-private`, and its
+admission gate), the tool image, then approve → publish → pins → static admission → native
+serving → audit, and the private stories (`private-admitted`, `private-untyped-read`,
+`private-swapped-artifact`, `private-ungated-service`, `private-tampered-transcript`; with
+`write-basis.yml` also `private-blind-write`). The receiver builds `serveguard-native`
+(transformers, FROM the tool image digest) on the worker pool; its predictor and every Job
+run on the workload's own pool. `sg-private` gets `serveguard_private_namespace_quota` only
+when the private path runs. The evidence is `private-stories.json` in the work directory.
+Not yet run on a cluster.
+
 ### Receiver composition certificate (optional)
 
 With `-e @scenarios/serveguard/receiver.yml`, the anchor requires a receiver.
@@ -824,6 +838,7 @@ default, set `serveguard.rhoai_channel: stable-3.6` in `versions.yml`.
 | `serveguard_receiver_required` / `serveguard_receiver_descriptor` | `false` / `""` (collection); `scenarios/serveguard/receiver.yml` sets `true` / `evidence/receiver-smollm2.json` | the receiver composition certificate |
 | `serveguard_write_width` | `""` (collection); `scenarios/serveguard/write-basis.yml` sets `"8"` | a declared write basis per protected layer; adds the write stories; not with the receiver |
 | `serveguard_require_compiled_floor` / `serveguard_compiled_floor_max` | `false` / `""` (collection); `scenarios/serveguard/compiled-floor.yml` sets `true` | trust anchor v2: the guard certifies and records the compiled floor (with a max, refuses above it) |
+| `serveguard_private_path` / `serveguard_value_path` | `false` / `true`; `scenarios/serveguard/private-path.yml` sets `true` / `false` | run the seven-role private path; skip the Value path's steps |
 | `serveguard_overrides` | `{}` (collection) | e.g. `{trust_anchor: true}` to replace a pinned anchor |
 | `serveguard_repo_dir` / `serveguard_cli` | sibling `../serveguard`, `uv run --project ...` | where the collection builds the tool image from, and its CLI |
 | `serveguard_allow_cluster_version` | `false` | accept a cluster outside the range |

@@ -1,0 +1,16 @@
+---
+# ServeGuard: the seven-role private path ALONE, as a fourth trust domain (sg-private).
+# Compose AFTER cpu.yml (the native server is a CPU transformers process):
+#   ansible-playbook playbooks/serveguard-demo-existing-platform.yml \
+#     -e @scenarios/serveguard/cpu.yml -e @scenarios/serveguard/private-path.yml -e @<common.yml>
+#
+# Runs preflight, trust anchor (the four domains, the private gate), the tool image, then
+# serveguard.openshift_ai.private_path: the receiver approves gain-monitor families over
+# SmolLM2-135M layers 0,1 (all seven roles), the publisher publishes a synthetic typed package,
+# the static admission Job admits it, an InferenceService on the serveguard-native runtime
+# admits at start against the receiver's pins and serves bound runs, and the offline audit
+# accepts them. Stories: untyped read, swapped artifact, ungated service, tampered transcript
+# (and blind write when composed with write-basis.yml). The Value path's steps are skipped.
+# Not yet run on a cluster.
+serveguard_private_path: true
+serveguard_value_path: false

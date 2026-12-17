@@ -26,6 +26,24 @@
       ansible.builtin.set_fact:
         stub_calls: []
 
+    - name: The private path alone skips the Value path's steps
+      vars: { serveguard_private_path: true, serveguard_value_path: false }
+      block:
+        - name: Run the private path only
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../../playbooks/includes/serveguard-demo-workload.yml"
+
+        - name: Preflight, anchor, tool image, then the private path
+          ansible.builtin.assert:
+            that:
+              - stub_calls == ['preflight', 'trust_anchor', 'tool_image', 'private_path']
+              - serveguard_private_stories_result | map(attribute='story') | list
+                == ['private-admitted', 'private-untyped-read']
+            fail_msg: "{{ stub_calls | to_json }}"
+
+        - name: Reset the call log
+          ansible.builtin.set_fact:
+            stub_calls: []
+
     - name: A failed guard fails the workload
       block:
         - name: Run with the guard exiting 1

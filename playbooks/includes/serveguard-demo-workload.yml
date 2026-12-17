@@ -25,91 +25,114 @@
   ansible.builtin.include_role:
     name: serveguard.openshift_ai.tool_image
 
-- name: Serving consumer domain (before publication)
-  ansible.builtin.include_role:
-    name: serveguard.openshift_ai.serving_consumer
-    tasks_from: prepare
-
-- name: Public verifier derives its circuits
-  ansible.builtin.include_role:
-    name: serveguard.openshift_ai.public_verifier
-    tasks_from: approve
-
-- name: Publisher proves and publishes
-  ansible.builtin.include_role:
-    name: serveguard.openshift_ai.publisher
-
-
-- name: Assert the publisher supply-chain facts
-  ansible.builtin.include_role:
-    name: serveguard_checks
-    tasks_from: assert_supply_chain
-  vars:
-    _sg_stage: publisher
-- name: Public verifier admits (writes the verdict)
-  ansible.builtin.include_role:
-    name: serveguard.openshift_ai.public_verifier
-    tasks_from: admit
-
-
-- name: Assert the admit supply-chain facts
-  ansible.builtin.include_role:
-    name: serveguard_checks
-    tasks_from: assert_supply_chain
-  vars:
-    _sg_stage: admit
-- name: Serving consumer serves (guard init-container, vLLM)
-  ansible.builtin.include_role:
-    name: serveguard.openshift_ai.serving_consumer
-    tasks_from: serve
-
-- name: Verify the admitted service
-  ansible.builtin.include_role:
-    name: serveguard_checks
-    tasks_from: assert_serving
-
-# The stories role fails by itself on any unexpected verdict, after setting
-# serveguard_stories_result in its own block/always; the banner below prints either way.
-- name: Stories
-  when: serveguard_run_stories | bool
+# The Value path (publish, admit, serve, stories). serveguard_value_path=false runs only the
+# private path (scenarios/serveguard/private-path.yml), so its predictor has the pool alone.
+- name: The Value path
+  when: serveguard_value_path | default(true) | bool
   block:
-    - name: Run the stories
+    - name: Serving consumer domain (before publication)
       ansible.builtin.include_role:
-        name: serveguard.openshift_ai.stories
+        name: serveguard.openshift_ai.serving_consumer
+        tasks_from: prepare
 
-    - name: Every asked story was judged; the receiver stories iff a receiver is required
+    - name: Public verifier derives its circuits
+      ansible.builtin.include_role:
+        name: serveguard.openshift_ai.public_verifier
+        tasks_from: approve
+
+    - name: Publisher proves and publishes
+      ansible.builtin.include_role:
+        name: serveguard.openshift_ai.publisher
+
+
+    - name: Assert the publisher supply-chain facts
       ansible.builtin.include_role:
         name: serveguard_checks
         tasks_from: assert_supply_chain
       vars:
-        _sg_stage: stories
-  # ansible_failed_task exists only in rescue: record where the stories stopped, then fail.
-  rescue:
-    - name: Record the step the stories stopped at
-      ansible.builtin.set_fact:
-        _sg_stories_stopped_at: "{{ ansible_failed_task.name | default('unnamed task') }}"
+        _sg_stage: publisher
+    - name: Public verifier admits (writes the verdict)
+      ansible.builtin.include_role:
+        name: serveguard.openshift_ai.public_verifier
+        tasks_from: admit
 
-    - name: The stories stopped before every story was judged
-      ansible.builtin.fail:
-        msg: "stories stopped at {{ _sg_stories_stopped_at }}: {{ ansible_failed_result.msg | default('') }}"
-  always:
-    - name: Story banner
+
+    - name: Assert the admit supply-chain facts
       ansible.builtin.include_role:
         name: serveguard_checks
-        tasks_from: stories_banner
-      when: serveguard_stories_result is defined
-
-- name: The admitted service survived the stories with the same adapter digest
-  when: serveguard_run_stories | bool
-  block:
-    - name: Re-observe the served state
+        tasks_from: assert_supply_chain
+      vars:
+        _sg_stage: admit
+    - name: Serving consumer serves (guard init-container, vLLM)
       ansible.builtin.include_role:
         name: serveguard.openshift_ai.serving_consumer
         tasks_from: serve
 
-    - name: Same verdict, same adapter digest
+    - name: Verify the admitted service
       ansible.builtin.include_role:
         name: serveguard_checks
         tasks_from: assert_serving
-      vars:
-        _sg_digest_before: "{{ _sg_admitted_digest }}"
+
+    # The stories role fails by itself on any unexpected verdict, after setting
+    # serveguard_stories_result in its own block/always; the banner below prints either way.
+    - name: Stories
+      when: serveguard_run_stories | bool
+      block:
+        - name: Run the stories
+          ansible.builtin.include_role:
+            name: serveguard.openshift_ai.stories
+
+        - name: Every asked story was judged; the receiver stories iff a receiver is required
+          ansible.builtin.include_role:
+            name: serveguard_checks
+            tasks_from: assert_supply_chain
+          vars:
+            _sg_stage: stories
+      # ansible_failed_task exists only in rescue: record where the stories stopped, then fail.
+      rescue:
+        - name: Record the step the stories stopped at
+          ansible.builtin.set_fact:
+            _sg_stories_stopped_at: "{{ ansible_failed_task.name | default('unnamed task') }}"
+
+        - name: The stories stopped before every story was judged
+          ansible.builtin.fail:
+            msg: "stories stopped at {{ _sg_stories_stopped_at }}: {{ ansible_failed_result.msg | default('') }}"
+      always:
+        - name: Story banner
+          ansible.builtin.include_role:
+            name: serveguard_checks
+            tasks_from: stories_banner
+          when: serveguard_stories_result is defined
+
+    - name: The admitted service survived the stories with the same adapter digest
+      when: serveguard_run_stories | bool
+      block:
+        - name: Re-observe the served state
+          ansible.builtin.include_role:
+            name: serveguard.openshift_ai.serving_consumer
+            tasks_from: serve
+
+        - name: Same verdict, same adapter digest
+          ansible.builtin.include_role:
+            name: serveguard_checks
+            tasks_from: assert_serving
+          vars:
+            _sg_digest_before: "{{ _sg_admitted_digest }}"
+
+# The seven-role private path as a fourth trust domain (serveguard.openshift_ai.private_path):
+# approve, publish, pins, static admission, native serving, audit and its stories. The role
+# fails by itself on any unexpected story; the banner prints the judged stories either way.
+- name: The private path
+  when: serveguard_private_path | default(false) | bool
+  block:
+    - name: Run the private path
+      ansible.builtin.include_role:
+        name: serveguard.openshift_ai.private_path
+  always:
+    - name: Private story banner
+      ansible.builtin.debug:
+        msg: >-
+          {{ serveguard_private_stories_result | default([])
+             | map(attribute='story') | zip(serveguard_private_stories_result | default([])
+                                           | map(attribute='as_expected'))
+             | map('join', ': as_expected=') | list }}

@@ -1,0 +1,16 @@
+---
+- name: "stub private_path main: record the call"
+  ansible.builtin.set_fact:
+    stub_calls: "{{ (stub_calls | default([])) + ['private_path'] }}"
+
+- name: "stub private_path: the judged private stories (like the real role)"
+  ansible.builtin.set_fact:
+    serveguard_private_stories_result: >-
+      {{ stub_private_stories | default([
+           {'story': 'private-admitted', 'expected': 'admitted', 'observed': 'static Complete', 'as_expected': true},
+           {'story': 'private-untyped-read', 'expected': 'refused', 'observed': 'static Failed', 'as_expected': true}]) }}
+
+- name: "stub private_path: fail on an unexpected story"
+  ansible.builtin.assert:
+    that: serveguard_private_stories_result | rejectattr('as_expected') | list | length == 0
+    quiet: true
